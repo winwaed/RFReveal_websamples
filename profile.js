@@ -45,9 +45,50 @@ export function fetchProfile(base, request, opts) {
   return fetchJSON(base, "/api/v1/profile", request, opts);
 }
 
-// unitLabel is the reply's length unit.
+// unitLabel is the reply's length unit: heights, clearances, radii.
 export function unitLabel(reply) {
   return reply.units === "imperial" ? "ft" : "m";
+}
+
+// Distances along the path are shown in miles when the reply is imperial
+// (its values are feet) and in meters otherwise; heights stay in feet.
+const FT_PER_MI = 5280;
+const imperial = (reply) => reply.units === "imperial";
+
+// distanceLabel is the unit distances along the path are shown in.
+export function distanceLabel(reply) {
+  return imperial(reply) ? "mi" : "m";
+}
+
+// mileDecimals is the number of decimals that resolves a span of miles
+// to about a tenth of it (1 to 4).
+function mileDecimals(spanMi) {
+  if (!(spanMi > 0)) return 2;
+  return Math.min(4, Math.max(1, 1 - Math.floor(Math.log10(spanMi))));
+}
+
+// fmtDistance formats a distance along the path (in the reply's units)
+// for display, without the unit: miles to three decimals (about 5 ft)
+// for an imperial reply, else as fmt.
+export function fmtDistance(reply, v, decimals = 3) {
+  return imperial(reply) ? (v / FT_PER_MI).toFixed(decimals) : String(fmt(v));
+}
+
+// rangeLabel is the toolbar's label for the shown stretch [x0, x1].
+export function rangeLabel(reply, x0, x1) {
+  if (!imperial(reply)) return `${Math.round(x0)}–${Math.round(x1)} m`;
+  const d = mileDecimals((x1 - x0) / FT_PER_MI);
+  return `${(x0 / FT_PER_MI).toFixed(d)}–${(x1 / FT_PER_MI).toFixed(d)} mi`;
+}
+
+// distanceTicks returns the x-axis ticks of [x0, x1] (reply units) as
+// { at, label }: round values in the displayed unit.
+export function distanceTicks(reply, x0, x1, n) {
+  if (!imperial(reply)) return niceTicks(x0, x1, n).map((v) => ({ at: v, label: String(fmt(v)) }));
+  const t = niceTicks(x0 / FT_PER_MI, x1 / FT_PER_MI, n);
+  const step = t.length > 1 ? t[1] - t[0] : (x1 - x0) / FT_PER_MI;
+  const d = Math.max(0, Math.min(4, -Math.floor(Math.log10(step) + 1e-9)));
+  return t.map((v) => ({ at: v * FT_PER_MI, label: v.toFixed(d) }));
 }
 
 // --- the chart ---
@@ -153,6 +194,7 @@ function runs(count, keep) {
 export function chartSVG(reply, L) {
   const b = reply.bins;
   const u = unitLabel(reply);
+  const du = distanceLabel(reply);
   const { x, y } = L;
   const bottom = L.pad.top + L.plotH;
   const parts = [];
@@ -224,7 +266,7 @@ export function chartSVG(reply, L) {
   if (t) {
     const tx = x(t.distance), ty = y(t.surface + t.bulge);
     parts.push(`<circle class="tight" cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="4"/>`);
-    const label = `${t.fresnel} F1 at ${fmt(t.distance)} ${u}`;
+    const label = `${t.fresnel} F1 at ${fmtDistance(reply, t.distance)} ${du}`;
     const anchor = tx > L.pad.left + L.plotW * 0.75 ? "end" : "start";
     parts.push(`<text class="label" x="${(tx + (anchor === "end" ? -8 : 8)).toFixed(1)}" y="${(ty + 14).toFixed(1)}" text-anchor="${anchor}">${label}</text>`);
   }
@@ -241,16 +283,16 @@ export function chartSVG(reply, L) {
   }
   parts.push(`</g>`);
   // Axes.
-  for (const v of niceTicks(L.x0, L.x1, Math.max(3, Math.floor(L.plotW / 90)))) {
-    parts.push(`<line class="tick" x1="${x(v).toFixed(1)}" y1="${bottom}" x2="${x(v).toFixed(1)}" y2="${bottom + 4}"/>`);
-    parts.push(`<text class="axis" x="${x(v).toFixed(1)}" y="${bottom + 15}" text-anchor="middle">${fmt(v)}</text>`);
+  for (const { at, label } of distanceTicks(reply, L.x0, L.x1, Math.max(3, Math.floor(L.plotW / 90)))) {
+    parts.push(`<line class="tick" x1="${x(at).toFixed(1)}" y1="${bottom}" x2="${x(at).toFixed(1)}" y2="${bottom + 4}"/>`);
+    parts.push(`<text class="axis" x="${x(at).toFixed(1)}" y="${bottom + 15}" text-anchor="middle">${label}</text>`);
   }
   for (const v of niceTicks(L.ymin, L.ymax, Math.max(2, Math.floor(L.plotH / 40)))) {
     parts.push(`<line class="grid" x1="${L.pad.left}" y1="${y(v).toFixed(1)}" x2="${L.pad.left + L.plotW}" y2="${y(v).toFixed(1)}"/>`);
     parts.push(`<text class="axis" x="${L.pad.left - 5}" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end">${fmt(v)}</text>`);
   }
   // The unit, inside the plot's top right corner, clear of the ticks.
-  parts.push(`<text class="axis unit" x="${L.pad.left + L.plotW - 4}" y="${L.pad.top + 11}" text-anchor="end">${u} from the AP, heights in ${u}</text>`);
+  parts.push(`<text class="axis unit" x="${L.pad.left + L.plotW - 4}" y="${L.pad.top + 11}" text-anchor="end">${du} from the AP, heights in ${u}</text>`);
   parts.push(`</svg>`);
   return parts.join("");
 }
@@ -270,6 +312,7 @@ export function profileTitle(reply) {
 // profileCaption summarizes the figures under the chart.
 export function profileCaption(reply) {
   const u = unitLabel(reply);
+  const du = distanceLabel(reply);
   if (reply.skipped) return `Skipped (${reply.skipped.replace(/_/g, " ")}).`;
   const l = reply.link || {};
   const parts = [];
@@ -291,8 +334,8 @@ export function profileCaption(reply) {
     }
     parts.push(s);
   }
-  if (reply.tightest) parts.push(`tightest ${reply.tightest.fresnel} F1 at ${fmt(reply.tightest.distance)} ${u} (${reply.tightest.clearance} ${u} clear)`);
-  parts.push(`${fmt(reply.distance)} ${u}, ${reply.frequency_mhz / 1000} GHz, k = ${reply.k_factor === 1.3333 ? "4/3" : reply.k_factor}`);
+  if (reply.tightest) parts.push(`tightest ${reply.tightest.fresnel} F1 at ${fmtDistance(reply, reply.tightest.distance)} ${du} (${reply.tightest.clearance} ${u} clear)`);
+  parts.push(`${fmtDistance(reply, reply.distance, 2)} ${du}, ${reply.frequency_mhz / 1000} GHz, k = ${reply.k_factor === 1.3333 ? "4/3" : reply.k_factor}`);
   if (reply.nlos_skipped) parts.push("line of sight only (above the NLOS frequency ceiling)");
   return parts.join(" · ");
 }
@@ -318,7 +361,7 @@ export function binAt(reply, L, px) {
 export function readout(reply, i) {
   const b = reply.bins;
   const u = unitLabel(reply);
-  const parts = [`${fmt(b.distance[i])} ${u}`];
+  const parts = [`${fmtDistance(reply, b.distance[i])} ${distanceLabel(reply)}`];
   if (b.ground[i] != null) parts.push(`ground ${fmt(b.ground[i])}`);
   if (b.surface[i] != null) parts.push(`surface ${fmt(b.surface[i])}${b.veg[i] >= 0.5 ? " (trees)" : ""}`);
   const line = lineAt(reply);

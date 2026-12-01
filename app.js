@@ -26,12 +26,12 @@ import { loadTowers } from "./towers.js";
 import { FIELDS, convertTowers, distanceUnit, kmToDistance, lengthUnit, normalizeUnits, toMeters, unitsName } from "./units.js";
 import { buildPointRequest, degrees, fetchPoint, heightText, lineStyle, rgb, towerRows } from "./point.js";
 import { exchangeSummary, prettyJSON, savedExchange, savedExchangeName } from "./debug.js";
-import { binAt, buildProfileRequest, chartLayout, chartSVG, covers as viewCovered, fetchProfile, fetchWindow, panRange, profileCaption, profileTitle, readout, unitLabel, viewOf, zoomRange } from "./profile.js";
+import { binAt, buildProfileRequest, chartLayout, chartSVG, covers as viewCovered, fetchProfile, fetchWindow, panRange, profileCaption, profileTitle, rangeLabel, readout, viewOf, zoomRange } from "./profile.js";
 import { extentSummary, fetchExtent, maskPaths } from "./extent.js";
 
 const config = window.RFREVEAL_CONFIG || {};
 // SAMPLE_VERSION names this page in saved files; keep it with the footer and import map in index.html.
-const SAMPLE_VERSION = "rfreveal-map sample 0.8.24";
+const SAMPLE_VERSION = "rfreveal-map sample 0.8.25";
 const API_BASE = (config.apiBase || "http://localhost:8080").replace(/\/+$/, "");
 // The page's length units (units.js): every request carries them, every
 // figure shown is in them.
@@ -872,7 +872,7 @@ function renderProfile() {
 function profileTools() {
   const has = profile && profile.reply && profile.layout;
   const whole = !has || profile.layout.x1 - profile.layout.x0 >= profile.reply.distance;
-  $("profileRange").textContent = has ? `${Math.round(profile.layout.x0)}–${Math.round(profile.layout.x1)} ${unitLabel(profile.reply)}` : "";
+  $("profileRange").textContent = has ? rangeLabel(profile.reply, profile.layout.x0, profile.layout.x1) : "";
   $("profilePanLeft").disabled = !has || profile.layout.x0 <= 0;
   $("profilePanRight").disabled = !has || profile.layout.x1 >= profile.reply.distance;
   $("profileZoomIn").disabled = !has || profile.layout.x1 - profile.layout.x0 <= 20;

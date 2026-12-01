@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { binAt, buildProfileRequest, chartLayout, chartSVG, covers, fetchWindow, lineAt, niceTicks, panRange, profileCaption, profileTitle, readout, viewOf, viewStep, zoomRange } from "../profile.js";
+import { binAt, buildProfileRequest, chartLayout, chartSVG, covers, distanceTicks, fetchWindow, lineAt, niceTicks, panRange, profileCaption, profileTitle, rangeLabel, readout, viewOf, viewStep, zoomRange } from "../profile.js";
 
 const radios = [{ id: "a1", name: "SW", antenna: "x", frequency_ghz: 5.8, azimuth_deg: 240, height: 45, tx_power_dbm: 18 }];
 const pointRequest = {
@@ -204,4 +204,19 @@ test("viewOf: the bins overlapping the view plus one each side, range set to the
   const L = chartLayout(e, { width: 500, height: 200 });
   assert.equal(L.x0, 0);
   assert.equal(L.x1, 12);
+});
+
+test("imperial: distances along the path in miles, heights in feet", () => {
+  const ft = { ...reply, units: "imperial", distance: 15840, tightest: { ...reply.tightest, distance: 2640 } };
+  const cap = profileCaption(ft);
+  assert.ok(cap.includes("tightest -4.5 F1 at 0.500 mi (-5 ft clear)") && cap.includes("3.00 mi, 5.8 GHz"), cap);
+  assert.equal(readout({ ...ft, bins: { ...ft.bins, distance: ft.bins.distance.map((d) => d * 100) } }, 2), "0.464 mi · r1 1, bulge 0");
+  assert.deepEqual(distanceTicks(ft, 0, 15840, 3), [0, 1, 2, 3].map((v) => ({ at: v * 5280, label: v.toFixed(0) })));
+  assert.deepEqual(distanceTicks(ft, 0, 2640, 5).map((t) => t.label), ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5"]);
+  assert.equal(rangeLabel(ft, 0, 15840), "0.0–3.0 mi");
+  assert.equal(rangeLabel(ft, 5280, 5800), "1.000–1.098 mi");
+  assert.equal(rangeLabel(reply, 0, 100), "0–100 m", "metric unchanged");
+  assert.deepEqual(distanceTicks(reply, 0, 100, 5).map((t) => t.at), niceTicks(0, 100, 5));
+  const svg = chartSVG(ft, chartLayout(ft, { width: 500, height: 200 }));
+  assert.ok(svg.includes(">mi from the AP, heights in ft<"), "axis unit");
 });
