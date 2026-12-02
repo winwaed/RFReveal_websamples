@@ -16,7 +16,7 @@ const require = createRequire(import.meta.url);
 // Under require() the UMD bundle exports instead of setting the global.
 globalThis.GeoTIFF = require("../vendor/geotiff-2.1.3.js");
 
-const { PATH_LOS, PATH_NLOS, buildRequest, decodeRaster, flagsValid, maskUnder, mercatorToLatLon, mergeStrongest, pathFlags, pixelIndex, rasterToRGBA, setSignalColorReversed, signalColor, signalColorReversed } =
+const { PALETTES, PATH_LOS, PATH_NLOS, buildRequest, decodeRaster, flagsValid, maskUnder, mercatorToLatLon, mergeStrongest, pathFlags, pixelIndex, rasterToRGBA, setSignalColorReversed, setSignalPalette, signalColor, signalColorReversed, signalPalette, strengthColor } =
   await import("../patch.js");
 const { expandTowers } = await import("../towers.js");
 const TOWERS_DOC = JSON.parse(await readFile(new URL("../towers.json", import.meta.url), "utf8"));
@@ -312,4 +312,29 @@ test("a wet request carries losses in the live reply", async (t) => {
   const l = t60.radios[0].loss;
   assert.ok(l && l.gas_db_per_km > 10 && l.gas_db_per_km < 20, `60 GHz oxygen loss ${JSON.stringify(l)}`);
   assert.ok(l.rain_rate_mm_h > 5 && l.rain_rate_mm_h < 20, `wet rain rate ${l.rain_rate_mm_h}`);
+});
+
+test("palettes: viridis and magma, reversible, rainbow the default", () => {
+  assert.equal(signalPalette(), "rainbow");
+  assert.deepEqual(Object.keys(PALETTES), ["rainbow", "viridis", "magma"]);
+  const rainbowStrong = signalColor(-45);
+  try {
+    assert.equal(setSignalPalette("viridis"), "viridis");
+    assert.deepEqual(signalColor(-45), [0xfd, 0xe7, 0x25], "viridis strong is yellow");
+    assert.deepEqual(signalColor(-100), [0x44, 0x01, 0x54], "viridis weak is dark purple");
+    assert.deepEqual(strengthColor(0.5), [0x21, 0x91, 0x8c], "a stop is exact");
+    assert.deepEqual(signalColor(-30), signalColor(-45), "clamped above strong");
+    assert.equal(setSignalPalette("magma"), "magma");
+    assert.deepEqual(signalColor(-45), [0xfc, 0xfd, 0xbf], "magma strong is pale yellow");
+    const weak = signalColor(-100);
+    assert.ok(weak[0] + weak[1] + weak[2] > 60, `magma weak is not near-black: ${weak}`);
+    setSignalColorReversed(true);
+    assert.deepEqual(signalColor(-100), [0xfc, 0xfd, 0xbf], "reversed: weak takes the strong color");
+    setSignalColorReversed(false);
+    assert.equal(setSignalPalette("nonsense"), "rainbow", "an unknown name falls back");
+    assert.deepEqual(signalColor(-45), rainbowStrong);
+  } finally {
+    setSignalColorReversed(false);
+    setSignalPalette("rainbow");
+  }
 });

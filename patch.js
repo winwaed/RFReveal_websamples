@@ -246,11 +246,41 @@ export function maskUnder(d, newer) {
   return mask;
 }
 
-// signalColor maps a received level in dBm onto a green (strong) to red
-// (at the threshold) ramp, or red (strong) to green when the scale is
-// reversed (setSignalColorReversed; the config's reverseSignalColors,
-// the order cnHeat uses). Returns [r, g, b].
+// The signal colors. A palette maps the strength s (0 at the threshold,
+// the weakest drawn, to 1 at the strong end) onto [r, g, b]:
+//  - "rainbow" (the default): red (weak) through yellow to green (strong),
+//    the page's original scale.
+//  - "viridis": dark purple (weak) through blue and green to yellow
+//    (strong); perceptually even and readable with any color vision.
+//  - "magma": deep purple (weak) through red and orange to pale yellow
+//    (strong); also color-blind safe. Its near-black bottom eighth is left
+//    out so the weakest cells (and their NLOS hatching) still show on a
+//    dark map.
+// Viridis and magma are the matplotlib maps, interpolated in sRGB between
+// nine stops (the maps at 0, 1/8, ..., 1), which is within a few units
+// of the full tables. setSignalPalette picks one (the config's
+// signalColors, then the Colors selector); setSignalColorReversed flips
+// any of them (the config's reverseSignalColors, the order cnHeat uses).
+const STOPS = {
+  viridis: ["440154", "472d7b", "3b528b", "2c728e", "21918c", "28ae80", "5ec962", "addc30", "fde725"],
+  magma: ["000004", "1c1044", "4f127b", "812581", "b5367a", "e55064", "fb8761", "fec287", "fcfdbf"],
+};
+const RANGE = { viridis: [0, 1], magma: [0.15, 1] };
+const RGB_STOPS = Object.fromEntries(Object.entries(STOPS).map(([k, v]) => [k, v.map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)))]));
+
+export const PALETTES = { rainbow: "Rainbow (red–green)", viridis: "Viridis", magma: "Magma" };
+
+let palette = "rainbow";
 let reversed = false;
+
+export function setSignalPalette(name) {
+  palette = Object.hasOwn(PALETTES, name) ? name : "rainbow";
+  return palette;
+}
+
+export function signalPalette() {
+  return palette;
+}
 
 export function setSignalColorReversed(on) {
   reversed = Boolean(on);
@@ -260,11 +290,25 @@ export function signalColorReversed() {
   return reversed;
 }
 
+// strengthColor is the current palette's color at strength s (0 weak ..
+// 1 strong), reversed when the scale is. The rainbow's saturation and
+// lightness can be given (the building coverage ramp uses its own).
+export function strengthColor(s, { saturation = 0.9, lightness = 0.45 } = {}) {
+  s = Math.min(1, Math.max(0, s));
+  if (reversed) s = 1 - s;
+  if (palette === "rainbow") return hslToRgb(120 * s, saturation, lightness); // hue 0 red .. 120 green
+  const [lo, hi] = RANGE[palette];
+  const stops = RGB_STOPS[palette];
+  const f = (lo + s * (hi - lo)) * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(f));
+  const w = f - i;
+  return stops[i].map((c, k) => Math.round(c + (stops[i + 1][k] - c) * w));
+}
+
+// signalColor maps a received level in dBm onto the palette: strong at
+// or above `strong`, weakest at the threshold `weak`. Returns [r, g, b].
 export function signalColor(dbm, { strong = -45, weak = -100 } = {}) {
-  let t = (strong - dbm) / (strong - weak); // 0 strong .. 1 weak
-  t = Math.min(1, Math.max(0, t));
-  if (reversed) t = 1 - t;
-  return hslToRgb(120 * (1 - t), 0.9, 0.45); // hue 120 green .. 0 red
+  return strengthColor((dbm - weak) / (strong - weak));
 }
 
 function hslToRgb(h, s, l) {

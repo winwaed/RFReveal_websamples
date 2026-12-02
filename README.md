@@ -233,6 +233,7 @@ it). Reload with the cache bypassed (Ctrl+Shift+R) after an update.
 | `apiBase` | Where the service listens (default `http://localhost:8080`). |
 | `towersUrl`, `buildingsUrl` | The data files. |
 | `units` | `"imperial"` (feet and miles, the service's default) or `"metric"` (meters and kilometers): the units of the panel's fields, every request and every figure shown. The towers file declares its own units and is converted. |
+| `signalColors` | The signal colors the page starts with: `"rainbow"` (red weak to green strong, the default), `"viridis"` or `"magma"` (both readable with any color vision). The Colors selector in the key changes them. |
 | `reverseSignalColors` | `true` draws red as the strongest signal and green as the weakest, the order cnHeat uses, in every palette and the coverage ramp. |
 
 ### Building your own client

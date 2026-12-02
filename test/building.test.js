@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 
 const { batches, bestRadiosPerTower, buildBuildingRequest, buildingColor, checkBuildings, coverageColor, distanceM, hilbertIndex, mercator, normalizeWindow, ringCentroid, selectInWindow, selectWithin, toFeature, windowSizeM } =
   await import("../building.js");
-const { setSignalColorReversed } = await import("../patch.js");
+const patchMod = await import("../patch.js");
+const { setSignalColorReversed } = patchMod;
 
 // A square footprint of side m meters (roughly) at (lat, lon).
 function square(id, lat, lon, m = 20, extra = {}) {
@@ -205,4 +206,15 @@ test("normalizeWindow, selectInWindow and windowSizeM", () => {
   const size = windowSizeM(w);
   assert.ok(Math.abs(size.height - 5560) < 30, `height ${size.height}`);
   assert.ok(Math.abs(size.width - 4612) < 30, `width ${size.width}`);
+});
+
+test("colors: the coverage ramp follows the palette", () => {
+  const { setSignalPalette } = patchMod;
+  try {
+    setSignalPalette("viridis");
+    assert.deepEqual(coverageColor(100), [0xfd, 0xe7, 0x25]);
+    assert.deepEqual(coverageColor(0), [158, 158, 158], "0 % stays gray");
+  } finally {
+    setSignalPalette("rainbow");
+  }
 });

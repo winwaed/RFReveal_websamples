@@ -29,6 +29,13 @@ window.RFREVEAL_CONFIG = {
   // profile follow it; the towers file says its own units (towers.json is
   // metric) and is converted.
   units: "imperial",
+  // The signal (RSL) colors the page starts with; the Colors selector in
+  // the key changes them: "rainbow" (red weak to green strong, the
+  // default), "viridis" (dark purple to yellow) or "magma" (deep purple
+  // to pale yellow). Viridis and magma read the same with any color
+  // vision. Applies to the patch raster, the buildings, the point lines
+  // and the key.
+  signalColors: "rainbow",
   // Reverse the signal (RSL) color scale. Off (false, the default): green
   // is the strongest signal and red the weakest, at the threshold. On
   // (true): red is the strongest and green the weakest, the order cnHeat

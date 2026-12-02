@@ -20,7 +20,7 @@
 // way, and its Hide button removes it with the lines; the next right
 // click replaces them.
 
-import { buildRequest, decodeRaster, fetchPatch, flagsValid, maskUnder, mergeStrongest, rasterToDataURL, setSignalColorReversed, signalColor } from "./patch.js";
+import { PALETTES, buildRequest, decodeRaster, fetchPatch, flagsValid, maskUnder, mergeStrongest, rasterToDataURL, setSignalColorReversed, setSignalPalette, signalColor, signalPalette } from "./patch.js";
 import { batches, bestRadiosPerTower, buildBuildingRequest, buildingColor, coverageColor, fetchBuildings, loadBuildings, normalizeWindow, selectInWindow, selectWithin, toFeature, windowSizeM } from "./building.js";
 import { loadTowers } from "./towers.js";
 import { FIELDS, convertTowers, distanceUnit, kmToDistance, lengthUnit, normalizeUnits, toMeters, unitsName } from "./units.js";
@@ -31,14 +31,18 @@ import { extentSummary, fetchExtent, maskPaths } from "./extent.js";
 
 const config = window.RFREVEAL_CONFIG || {};
 // SAMPLE_VERSION names this page in saved files; keep it with the footer and import map in index.html.
-const SAMPLE_VERSION = "rfreveal-map sample 0.8.25";
+const SAMPLE_VERSION = "rfreveal-map sample 0.8.26";
 const API_BASE = (config.apiBase || "http://localhost:8080").replace(/\/+$/, "");
 // The page's length units (units.js): every request carries them, every
 // figure shown is in them.
 const UNITS = normalizeUnits(config.units);
 const MAP_ID = config.mapId || "DEMO_MAP_ID";
-// The signal color scale: green strong to red weak, or reversed (red
-// strong to green weak, as cnHeat draws it) when the config says so.
+// The signal color scale: the config's palette (rainbow, viridis or
+// magma; the Colors selector changes it), strong to weak, or reversed
+// when the config says so.
+if (config.signalColors && setSignalPalette(config.signalColors) !== config.signalColors) {
+  console.warn(`config.signalColors: unknown palette "${config.signalColors}", using rainbow`);
+}
 setSignalColorReversed(config.reverseSignalColors);
 const ON = { background: "#1565c0", border: "#0d47a1" };
 const OFF = { background: "#9e9e9e", border: "#616161" };
@@ -608,16 +612,11 @@ async function evaluatePoint(lat, lon) {
   }
 }
 
-// drawPoint draws a line from the point to each tower of the reply,
-// colored by the tower's best signal (solid for line of sight, dashed
-// for NLOS, gray dotted when nothing reaches the point), marks the point
-// with a dot, opens a card beside it with one row per tower and puts the
-// full radio table in the panel. The card is a draggable advanced marker
-// (an InfoWindow cannot be moved), so it can be pulled off the lines.
-function drawPoint(reply, request, at, weak) {
+// towerLines draws the lines from the point to the towers of the rows,
+// in the signal colors.
+function towerLines(rows, at, weak) {
   const gm = window.google.maps;
-  const rows = towerRows(reply);
-  const lines = rows.map((row, i) => {
+  return rows.map((row, i) => {
     const t = TOWERS.find((x) => x.id === row.tower.id);
     if (!t) return null;
     const st = lineStyle(row, { weak });
@@ -635,6 +634,32 @@ function drawPoint(reply, request, at, weak) {
       zIndex: 2000 + i,
     });
   }).filter(Boolean);
+}
+
+// recolor redraws everything drawn in the signal colors after the palette
+// changes: the patches (kept off the map in buildings mode), the point's
+// lines, the buildings and the key.
+function recolor() {
+  for (const p of patches) {
+    drawPatch(p, p.weak);
+    if (mode !== "patch") p.overlay.setMap(null);
+  }
+  if (point && point.lines) {
+    for (const l of point.lines) l.setMap(null);
+    point.lines = towerLines(towerRows(point.reply), point.at, point.weak);
+  }
+  restyleBuildings();
+}
+
+// drawPoint draws a line from the point to each tower of the reply,
+// colored by the tower's best signal (solid for line of sight, dashed
+// for NLOS, gray dotted when nothing reaches the point), marks the point
+// with a dot, opens a card beside it with one row per tower and puts the
+// full radio table in the panel. The card is a draggable advanced marker
+// (an InfoWindow cannot be moved), so it can be pulled off the lines.
+function drawPoint(reply, request, at, weak) {
+  const rows = towerRows(reply);
+  const lines = towerLines(rows, at, weak);
   const content = pointContent(reply, request, at, rows, { towersOnly: true });
   const hide = el("button", { type: "button", className: "hide", title: "Hide this point's card and lines" }, "Hide");
   hide.addEventListener("click", (ev) => {
@@ -668,7 +693,7 @@ function drawPoint(reply, request, at, weak) {
     card.style.left = `${Math.round(offset.x)}px`;
     card.style.top = `${Math.round(offset.y)}px`;
   });
-  point = { card: marker, dot, lines, request, reply, at };
+  point = { card: marker, dot, lines, request, reply, at, weak };
   $("result").replaceChildren(pointContent(reply, request, at, rows, { towersOnly: false }));
 }
 
@@ -1210,7 +1235,14 @@ function renderLegend() {
   if (mode === "patch") {
     $("legendTitle").textContent = "Signal";
     signalStops();
-    if ($("enableNLOS").checked) sw(null, "hatched: non-line-of-sight path (diffraction, vegetation)", "nlos");
+    if ($("enableNLOS").checked) {
+      // The hatching as the raster draws it: a mid-scale color with every
+      // fourth diagonal darkened (patch.js rasterToRGBA).
+      sw(null, "hatched: non-line-of-sight path (diffraction, vegetation)", "nlos");
+      const c = signalColor((-45 + weak) / 2, { weak });
+      const d = c.map((v) => (v * 0.45) | 0);
+      box.lastChild.querySelector("i").style.background = `repeating-linear-gradient(45deg, rgb(${d.join(",")}) 0 1px, rgb(${c.join(",")}) 1px 4px)`;
+    }
     sw(null, "no path / below threshold / water / trees", "nodata");
     return;
   }
@@ -1536,6 +1568,13 @@ async function start() {
     restyleBuildings();
   });
   $("colorBy").addEventListener("change", restyleBuildings);
+  const pal = $("signalPalette");
+  pal.replaceChildren(...Object.entries(PALETTES).map(([v, label]) => el("option", { value: v }, label)));
+  pal.value = signalPalette();
+  pal.addEventListener("change", () => {
+    setSignalPalette(pal.value);
+    recolor();
+  });
   for (const id of ["enableLOS", "enableNLOS"]) {
     $(id).addEventListener("change", () => {
       renderLegend();

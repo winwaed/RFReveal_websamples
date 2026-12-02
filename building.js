@@ -8,7 +8,7 @@
 // [[[lon, lat], ...], ...]: the first ring the outer boundary, the rest
 // holes, every ring closed (last position repeats the first).
 
-import { fetchJSON, pathFlags, signalColor, signalColorReversed } from "./patch.js";
+import { fetchJSON, pathFlags, signalColor, strengthColor } from "./patch.js";
 
 // loadBuildings fetches the file and checks its shape.
 export async function loadBuildings(url = "buildings.json") {
@@ -171,15 +171,14 @@ export function toFeature(b) {
   return { type: "Feature", id: b.id, properties: { id: b.id }, geometry: { type: "Polygon", coordinates: b.rings } };
 }
 
-// coverageColor maps a coverage percentage onto the red (none) to green
-// (all) ramp the signal colors use, so the two legends read alike; when
-// the signal scale is reversed (config reverseSignalColors) it runs
-// green (none) to red (all) with it. Returns [r, g, b]; 0 % is gray.
+// coverageColor maps a coverage percentage onto the signal palette, none
+// at the weak end and all at the strong end, so the two legends read
+// alike (and flip together when the scale is reversed). The rainbow is
+// drawn a little darker here, as it always was. Returns [r, g, b]; 0 %
+// is gray.
 export function coverageColor(pct) {
   if (!(pct > 0)) return [158, 158, 158];
-  let t = Math.min(1, Math.max(0, pct / 100));
-  if (signalColorReversed()) t = 1 - t;
-  return hslToRgb(120 * t, 0.85, 0.42);
+  return strengthColor(pct / 100, { saturation: 0.85, lightness: 0.42 });
 }
 
 // buildingColor picks the fill for a building from its result: by
@@ -189,20 +188,6 @@ export function buildingColor(result, { by = "coverage", weak = -100 } = {}) {
   const c = result.combined || {};
   if (by === "signal") return c.signal_dbm == null ? [158, 158, 158] : signalColor(c.signal_dbm, { weak });
   return coverageColor(c.coverage_pct);
-}
-
-function hslToRgb(h, s, l) {
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l - c / 2;
-  let r, g, b;
-  if (h < 60) [r, g, b] = [c, x, 0];
-  else if (h < 120) [r, g, b] = [x, c, 0];
-  else if (h < 180) [r, g, b] = [0, c, x];
-  else if (h < 240) [r, g, b] = [0, x, c];
-  else if (h < 300) [r, g, b] = [x, 0, c];
-  else [r, g, b] = [c, 0, x];
-  return [r, g, b].map((v) => Math.round((v + m) * 255));
 }
 
 // bestRadiosPerTower reduces a building's radios (detail: radios) to the
