@@ -1,15 +1,19 @@
 # rfreveal-map
 
 rfreveal-map is the web demo for [RF Reveal](https://rfreveal.com/), and
-consists of a single HTML page that puts your towers on a Google map and
-asks the RF Reveal service what they cover. Pick a tool in the bar at the
-bottom and click the map: **Patch** draws the coverage around the click
-over the imagery, **Link budget** gives the signal from each tower to that
-point with a **path profile** per tower, and **Buildings** colors every
-footprint in an area by its coverage. There is no build step or npm: only
-plain HTML, CSS and ES modules with one vendored library (geotiff.js),
-the bundled fonts, and two data files that you can replace with your own.
-The layout adapts to phones.
+consists of a single HTML page that displays your towers on a Google map and
+queries the RF Reveal servicer. This is intended as a demonstration
+application, but can also be used as an interactive front end. It is
+published under the BSD 3-clause license, so you are free to modify it to
+meet your own needs (or you can hire us to customize it!).
+
+Pick a tool in the bar at the bottom and click the map: **Patch** draws
+the coverage around the click over the imagery, **Link budget** gives
+the signal from each tower to that point with a **path profile** per tower,
+and **Buildings** colors every footprint in an area by its coverage. There
+is no build step or npm: only plain HTML, CSS and ES modules with one
+vendored library (geotiff.js), the bundled fonts, and two data files that
+you can replace with your own. The layout adapts to phones.
 
 The page is open source under the BSD 3-Clause License. The RF Reveal
 service it talks to is commercial software that runs in Docker on your
