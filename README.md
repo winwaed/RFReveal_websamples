@@ -2,13 +2,14 @@
 
 rfreveal-map is the web demo for [RF Reveal](https://rfreveal.com/), and
 consists of a single HTML page that puts your towers on a Google map and
-asks the RF Reveal service what they cover. Click the map for a coverage
-**patch** drawn over the imagery,
-switch to **Buildings** to color every footprint in an area by its
-coverage, or right-click anywhere for a **point** link budget with a **path
-profile** from each tower. There is no no build step or npm, and only uses
-plain HTML, CSS and ES modules with one vendored library (geotiff.js), and
-two data files that you can replace with your own.
+asks the RF Reveal service what they cover. Pick a tool in the bar at the
+bottom and click the map: **Patch** draws the coverage around the click
+over the imagery, **Link budget** gives the signal from each tower to that
+point with a **path profile** per tower, and **Buildings** colors every
+footprint in an area by its coverage. There is no build step or npm: only
+plain HTML, CSS and ES modules with one vendored library (geotiff.js),
+the bundled fonts, and two data files that you can replace with your own.
+The layout adapts to phones.
 
 The page is open source under the BSD 3-Clause License. The RF Reveal
 service it talks to is commercial software that runs in Docker on your
@@ -86,13 +87,15 @@ file server (Python 3 is enough).
    With the sample towers over your own dataset you will see only the
    shading: replace them with your own (next section). Then:
 
-   - **Click** the map: a coverage patch at that point from the ticked
-     towers, with a popup of the figures.
-   - **Buildings** mode, **Evaluate buildings**: every footprint around
-     the towers, or inside a window you draw, colored by coverage.
-   - **Right-click**: the link budget from every tower to that point,
-     with a **Profile** link per tower that opens the path profile.
-   - **Debug** (top right): the last request and reply, and the two
+   - **Patch** (P): click the map for a coverage patch at that point
+     from the towers that are on, with its figures in a card at the
+     upper left.
+   - **Link budget** (L), or a right click with any tool: the signal from
+     every tower to that point, with a **Profile** link per tower that
+     opens the path profile.
+   - **Buildings** (B): **Evaluate** every footprint around the towers,
+     or inside a window you draw, colored by coverage.
+   - **Debug** (top bar): the requests sent, the replies, and the two
      files to attach to a support message.
 
 ## Run it for real
@@ -181,12 +184,12 @@ version control: it holds your key.
 Two data credits must appear where the map is shown: the footprints
 (Microsoft, with names © OpenStreetMap contributors, both ODbL) and the
 elevation (USGS 3DEP lidar processed by Winwaed Software Technology LLC).
-A one-line credit sits at the lower left of the map, and its **About**
-link, like the one under the panel, opens a dialog with the full credits
-and links, the demo's license, and the service's version and dataset
-read from `GET /api/v1/health`. If you replace the footprints or the
-elevation data, change the credit line in `app.js` (`addCreditControl`)
-and the dialog in `index.html`.
+A one-line credit sits at the foot of the key at the lower left (on a
+phone, under the tools), and its **About** link opens a dialog with the
+full credits and links, the demo's license, and the service's version
+and dataset read from `GET /api/v1/health`. If you replace the
+footprints or the elevation data, change the credit lines (`.credit`
+and `.dock-credit`) and the dialog in `index.html`.
 
 ## Customize it
 
@@ -196,7 +199,8 @@ Every module except `app.js` contains pure functions, testable in Node without
 a browser; `app.js` holds the page state and the Google Maps calls.
 
 - `index.html`, `styles.css`: the page, the About dialog, the import map
-  that pins every module URL to the sample version.
+  that pins every module URL to the sample version; the phone layout is
+  the `max-width: 640px` section at the end of `styles.css`.
 - `app.js`: loads the Maps API, places the markers, wires the controls,
   draws patches, footprints, point lines and the profile drawer, runs the
   batch loop and the Debug pane.
@@ -210,30 +214,32 @@ a browser; `app.js` holds the page state and the Google Maps calls.
 - `point.js`, `profile.js`, `extent.js`: the right-click query, the path
   profile chart (SVG as a string, scales, zoom arithmetic) and the
   dataset mask, each with its request builder.
-- `debug.js`: pretty printing and the summary line of an exchange.
+- `debug.js`: pretty printing, coloring and the summary of an exchange,
+  and the list of recent exchanges.
 - `towers.js`: reads and validates `towers.json`.
 - `config.js` and `config.local.js`: settings (below).
 - `tools/`: the footprint scripts and `serve.py`. `test/`: Node tests.
-- `vendor/`: geotiff.js 2.1.3 with its MIT license.
+- `vendor/`: geotiff.js 2.1.3 with its MIT license, and the fonts (IBM
+  Plex Sans, IBM Plex Mono, Bricolage Grotesque; latin subsets, SIL Open
+  Font License) in `vendor/fonts`. `favicon.svg`: the tab icon.
 
 `node --test` (Node 20 or newer, in this directory) runs the tests; the
 raster test talks to a service at `RFREVEALD_URL` (default
 `http://127.0.0.1:8080`) when one is reachable and is skipped otherwise.
-When you change a module, bump the sample version in three places so
-browsers never mix old and new modules: the import map and the script
-tag in `index.html`, and `SAMPLE_VERSION` in `app.js` (the footer shows
-it). Reload with the cache bypassed (Ctrl+Shift+R) after an update.
+When you change a module, bump the sample version so browsers never mix
+old and new modules: in `index.html` (the stylesheet link, the import
+map, the script tag and the About dialog) and `SAMPLE_VERSION` in
+`app.js`. Reload with the cache bypassed (Ctrl+Shift+R) after an update.
 
 ### Settings (`config.js`)
 
 | Setting | Meaning |
 |---|---|
 | `googleMapsApiKey` | Your key; put it in `config.local.js`. |
-| `mapId` | Map ID; `DEMO_MAP_ID` works for development, advanced markers need one. |
 | `apiBase` | Where the service listens (default `http://localhost:8080`). |
 | `towersUrl`, `buildingsUrl` | The data files. |
 | `units` | `"imperial"` (feet and miles, the service's default) or `"metric"` (meters and kilometers): the units of the panel's fields, every request and every figure shown. The towers file declares its own units and is converted. |
-| `signalColors` | The signal colors the page starts with: `"rainbow"` (red weak to green strong, the default), `"viridis"` or `"magma"` (both readable with any color vision). The Colors selector in the key changes them. |
+| `signalColors` | The signal colors the page starts with: `"auto"` (the default: rainbow on the satellite imagery, viridis on the street map), `"rainbow"` (red weak to green strong), `"viridis"` or `"magma"` (both readable with any color vision). The selector in the key changes them. |
 | `reverseSignalColors` | `true` draws red as the strongest signal and green as the weakest, the order cnHeat uses, in every palette and the coverage ramp. |
 
 ### Building your own client
@@ -253,97 +259,118 @@ Mercator GeoTIFF, which needs no reprojection on a Google map.
 
 ## What the page does
 
+### The screen
+
+The bar at the top shows the dataset the service serves (the light is
+green once it answers), the **Satellite**/**Map** switch and the
+**Debug** button. The panel at the right holds the **Towers** list
+(switch towers and radios on or off), the **Receiver** heights and the
+threshold, the **Propagation** switches and **More settings**. The key at
+the lower left shows the signal colors with a palette selector, and the
+tools sit in the bar at the bottom: **Patch** (P), **Link budget** (L),
+**Buildings** (B), and the trash button, which clears the map.
+
 ### Patches
 
-Left click performs a query of the selected towers to produce a patch
-centerd on the click point. Options include patch radius and minimum signal.
-
-The patch RSL is drawn over the map with a white circle at the patch radius.
-Colors vary from green (strongest signal) to red (weakest). Hatching shows an
-NLOS (non-line-of-sight) connection.
-
-Press the **Clear rasters* to clear all of the current displayed patches.
+With the **Patch** tool, a click queries the towers that are on for a
+patch centered on the click point. The patch RSL is drawn over the map
+with a white circle at the patch radius, in the palette of the key, from
+the threshold (weakest) to −45 dBm (strongest). Hatching shows an NLOS
+(non-line-of-sight) connection. A card at the upper left gives the share
+of cells covered and by which tower, the strongest signal on a meter,
+the path types and the cell counts, with every figure under **Details**.
+The trash button clears every patch.
 
 Water cells are transparent, and so are tree cells (vegetation over 1 m,
 where no receiver can be mounted) unless the receiver above ground is
-reachable under the canopy by a non-line-of-sight path. The popup window
-gives summary coverage information, including the number of pixels
-marked as trees.
+reachable under the canopy by a non-line-of-sight path. The card counts
+the cells marked as trees.
 
-**Options** apply to every mode. *Receiver above ground* and *above
-rooftop* are the two candidate heights of a patch (a roof-mounted
-receiver and a pole). *Line of sight* and *Non-line-of-sight* choose
-which path types count (`enable_los`, `enable_nlos`; the page refuses
-neither). With NLOS on, a cell without line of sight gets the service's
-estimate of the diffraction loss over the surface and the vegetation loss
-through canopy, and the raster's second band marks it: NLOS pixels are
-drawn with a diagonal hatch. *Receiver clearance* (1 to 20 m, default 3)
-is how far around the receiver the surface is ignored, so a roof edge
-beside it does not block it. *Atmosphere* adds nothing (`none`), or the
-ITU gas and rain losses for the rain rate exceeded 95 % (`dry`) or 5 %
-(`wet`) of rainy time at each tower. Radios above the service's 26 GHz
-NLOS ceiling (the 60 GHz sample pair) are evaluated line of sight only.
-The key under the panel shows the palette with the minimum signal as its
-weakest stop, and the hatch.
+**Settings** apply to every tool. *Above ground* and *Above rooftop* are
+the two candidate heights of a patch (a pole and a roof-mounted
+receiver); *Threshold* is the weakest signal that counts as coverage.
+*Line of sight* and *Diffraction + foliage* choose which path types
+count (`enable_los`, `enable_nlos`; the page refuses to have both off). With
+NLOS on, a cell without line of sight gets the service's estimate of the
+diffraction loss over the surface and the vegetation loss through
+canopy, and the raster's second band marks it: NLOS pixels are drawn
+with a diagonal hatch. Under **More settings**, *Receiver clearance* (1
+to 20 m, default 3) is how far around the receiver the surface is
+ignored, so a roof edge beside it does not block it; *Atmosphere* adds
+nothing (**None**), or the ITU gas and rain losses for the rain rate
+exceeded 95 % (**Dry**) or 5 % (**Wet**) of rainy time at each tower;
+**Reset to defaults** puts every setting back. Radios above the
+service's 26 GHz NLOS ceiling (the 60 GHz sample pair) are evaluated
+line of sight only.
 
 ### Buildings
 
-The Buildings mode evaluates footprints instead of patches. **Select**
-chooses them: every footprint whose center is within a radius (default
-1000 m) of a ticked tower, or inside a **window** you draw. To draw,
-press **Draw window** and drag with the left mouse button, or hold
+The **Buildings** tool evaluates footprints instead of patches. Its
+controls sit in a bar above the tools. **Around towers** selects every
+footprint whose center is within the radius (default 1000 m) of a tower
+that is on; **Drawn window** selects those inside a window you draw. To
+draw, press **Draw window** and drag with the left mouse button, or hold
 **Shift** and drag at any time; the drag lands on a transparent layer
 laid over the map only while a drag is wanted, so panning, wheel zoom
 and the right-click query are untouched otherwise. **Esc** cancels a
-drag, a new window replaces the old, **Remove window** takes it off; the
-window's size and building count show under the field.
+drag, a new window replaces the old, **Remove** takes it off. The bar
+says how many buildings the selection holds, and the **Evaluate** button
+carries the number.
 
-**Evaluate buildings** draws the selection as outlines and sends it in
-batches of 300 neighbors, one request at a time. As each reply arrives
-the buildings fill: by the percentage of their 1 m cells with a signal at
-or above the minimum from any radio (gray 0 %, red low, green 100 %), or
-by the third-strongest cell's signal in the palette (**Color by**). The
+**Evaluate** draws the selection as amber outlines and sends it in
+batches of 300 neighbors, one request at a time, with a progress bar and
+the batch count. As each reply arrives the buildings fill: by the
+percentage of their 1 m cells with a signal at or above the threshold
+from any radio (**Coverage**: gray 0 %, then the palette up to 100 %),
+or by the third-strongest cell's signal in the palette (**Signal**). The
 receiver is the *above rooftop* height at every cell, since on a
 footprint the surface is the roof. Tree cells over a roof count against
 the coverage, never for it. **Stop** ends the run after the current
-batch; **Clear buildings** removes the footprints and keeps the window.
-Clicking a building opens its figures (cells, combined coverage and
-third-strongest cell, best and strongest radio, one row per tower) in a
-popup anchored to its northern edge, and every radio in the panel. A
-building a ticked tower stands in hosts an access point: the service
-excludes it and it stays dark gray.
+batch; the trash button removes the footprints and keeps the window.
+Clicking a building outlines it in white and shows its figures in the
+card at the upper left: the roof coverage and the third-strongest cell,
+the best radio, the cells and those under trees, with every tower and
+radio under **Details**. A building a tower that is on stands in hosts
+an access point: the service skips it and it stays dark gray.
 
-### Point query
+### Link budget
 
-A right click anywhere, in either mode, asks for the link budget from
-every radio of the ticked towers to a receiver at that point, at the
-heights of the current mode. A line is drawn to each tower, colored by
-its best signal: solid for line of sight, dashed for NLOS, gray dotted
-when nothing reaches the point. A card beside the point lists one row per
-tower with its best radio, level, path, distance and the bearing from
-the point to the tower (to aim a subscriber antenna); the panel lists
-every radio with its off-axis and elevation angles. The card drags out of
-the way and keeps its screen offset at every zoom; **Hide**, or the next
-right click, removes everything.
+With the **Link budget** tool, a click (or a right click with any tool)
+asks for the link budget from every radio of the towers that are on to
+a receiver at that point, at the *above ground* and *above rooftop*
+heights (*above rooftop* only with the Buildings tool). A line is drawn
+to each tower, colored by its best signal: solid for line of sight,
+dashed for NLOS, gray dotted when nothing reaches the point. A card
+beside the point gives the ground and surface heights and the threshold,
+then one row per tower, strongest first: its best radio, the distance
+and the bearing from the point to the tower (to aim a subscriber
+antenna), a bar for the signal on a scale from −110 to −40 dBm with a
+white line at the threshold (gray when the signal is below it), the
+level and the path type. **Every radio** lists every radio with its
+off-axis and elevation angles. The card drags out of the way by its
+title and keeps its screen offset at every zoom; its close button, or
+the next query, removes everything.
 
 ### Path profile
 
-Every row of the point card and of the panel's radio table has a
-**Profile** link. It opens a drawer along the bottom of the map with the
-path from that radio to the point: the ground in brown and the clutter
-above it in gray (green where a bin is mostly vegetation), lifted by the
-Earth bulge so the radio line is straight; the first Fresnel zone as a
-blue band with the 0.6 F1 boundary dashed; both antennas on their masts;
-the AP and receiver clearance zones; the tightest sample ringed in orange
-with its Fresnel clearance; and on an NLOS path the Bullington
-construction in red (the obstacle samples seen from each end, the
-tangents, the equivalent knife edge with its `v`). The caption gives the
-path, the level, the free-space level, the excess loss split into
-diffraction and vegetation, the tightest clearance, the distance, the
-frequency and the Earth model; the pointer reads out the bin under it.
-The toolbar zooms and pans; the wheel zooms about the pointer, dragging
-pans, a double click shows the whole path. The drawer's top edge drags
-to resize it.
+Every row of the link budget card has a **Profile** link. It opens a
+drawer along the bottom of the screen with the path from that radio to
+the point, and marks that tower's row and line in amber. The header
+gives the radio, the level, the path type with its excess loss, the
+distance, frequency, k-factor and receiver height. The chart shows the
+ground in brown and the buildings above it in gray (green where a bin is
+mostly vegetation), lifted by the Earth bulge so the radio line is
+straight; the first Fresnel zone as an amber band with the 0.6 F1
+boundary dashed; both antennas on their masts; the AP and receiver
+clearance zones; the tightest sample as an amber dot with its Fresnel
+clearance; and on an NLOS path the Bullington construction in red (the
+obstacle samples seen from each end, the tangents, the equivalent knife
+edge with its `v`). The legend under the chart names the colors and
+gives the tightest clearance and the losses (the full caption is their
+tooltip); the pointer, or a finger, reads out the bin under it. The
+toolbar zooms and pans and **Fit** shows the whole path; the wheel zooms
+about the pointer, dragging pans, a double click shows the whole path.
+The drawer's top edge drags to resize it.
 
 ### Elevation extent
 
@@ -355,31 +382,43 @@ line names the dataset, its area and tile count.
 
 ### Debug pane
 
-The **Debug** button opens a pane down the right side with the last
-request and reply, pretty printed, with a summary line (route, HTTP
-status, time, bytes, the service's request id). Long strings (i.e. the
-base64 GeoTIFF) are shortened unless you untick the box; **Copy**
-puts the full JSON on the clipboard. **Save request + reply** writes the
-exchange as `rfreveal-request-<request id>.json`; **Diagnostics report**
-downloads the service's `GET /api/v1/diagnostics` zip. Both can be included
-in support requests.
+The **Debug** button opens a pane down the left side with the requests
+the page sent and the service's replies. The list at its top holds the
+last 20 exchanges (time, route, status, time taken); the newest is
+shown unless you pick an older one. Under it are the HTTP status, the
+time, the bytes sent and received, and the service's request id with a
+**Copy** button. **Sent** and **Received** show the JSON, pretty printed
+and colored; long strings (i.e. the base64 GeoTIFF) are shortened
+unless you switch that off, and **Copy** puts the full JSON on the
+clipboard. **Save request + reply** writes the exchange shown as
+`rfreveal-request-<request id>.json`; **Diagnostics report** downloads
+the service's `GET /api/v1/diagnostics` zip. Both can be included in
+support requests.
+
+### Phones
+
+Under 640 px wide the page rearranges itself: a slim top bar with a
+**Setup** button that opens the panel full screen (with the basemap
+switch, the **Debug** button and the key), the tools along the bottom
+with the credits, and the results as sheets above the tools, one at a
+time. The profile takes most of the screen while it is open. Pinch to
+zoom; the Link budget tool replaces the right click.
 
 ### Credits and About
 
-The credit line at the lower left of the map and the **About and data
-credits** link under the panel open the About dialog: the demo and its
-license, the service's version and dataset, and the data credits with
-links (Credits, above).
+The **About** link in the credit line opens the About dialog: the demo
+and its license, the service's version and dataset, and the data credits
+with links (Credits, above).
 
 ## Changelog
 
 Entries start with the first release of RF Reveal. The sample version is
-shown in the page footer and in every module URL.
+shown in the About dialog and in every module URL.
 
 ## Notes
 
 A pixel of the raster is one ground meter; at Wichita Falls' latitude
-that is 1.2 projected meters, and the service's grid is centerd on the
+that is 1.2 projected meters, and the service's grid is centered on the
 clicked point. The service returns the raster in Web Mercator
 (EPSG:3857), the projection Google Maps draws in, so the overlay needs
 no reprojection. Vector shapes (circles, lines, the window) draw above

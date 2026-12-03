@@ -9,6 +9,20 @@ THIRD-PARTY SOFTWARE
   vendor/geotiff-2.1.3.js        geotiff.js 2.1.3, MIT
     Copyright (c) 2015 EOX IT Services GmbH      vendor/geotiff-LICENSE
 
+  vendor/fonts/ibm-plex-sans-latin.woff2,
+  vendor/fonts/ibm-plex-mono-*-latin.woff2
+                                 IBM Plex Sans and IBM Plex Mono (latin
+                                 subset, from Google Fonts), SIL Open Font
+                                 License 1.1, Reserved Font Name "Plex"
+    Copyright (c) 2017 IBM Corp.  vendor/fonts/ibmplexsans-OFL.txt,
+                                  vendor/fonts/ibmplexmono-OFL.txt
+
+  vendor/fonts/bricolage-grotesque-700-latin.woff2
+                                 Bricolage Grotesque (latin subset, from
+                                 Google Fonts), SIL Open Font License 1.1
+    Copyright (c) 2022 The Bricolage Grotesque Project Authors
+                                  vendor/fonts/bricolagegrotesque-OFL.txt
+
 THIRD-PARTY SERVICES (not included)
 
   Google Maps JavaScript API: loaded from Google at run time with the

@@ -12,8 +12,6 @@
 window.RFREVEAL_CONFIG = {
   // Google Maps JavaScript API key: put your own key between the quotes.
   googleMapsApiKey: "",
-  // Map ID; advanced markers need one. DEMO_MAP_ID works for development.
-  mapId: "DEMO_MAP_ID",
   // Where the RF Reveal service listens. It must allow this page's origin:
   // run rfreveald with -cors-origin http://localhost:8000 (or the RFREVEAL_CORS_ORIGIN
   // environment variable in Docker).
@@ -29,13 +27,14 @@ window.RFREVEAL_CONFIG = {
   // profile follow it; the towers file says its own units (towers.json is
   // metric) and is converted.
   units: "imperial",
-  // The signal (RSL) colors the page starts with; the Colors selector in
-  // the key changes them: "rainbow" (red weak to green strong, the
-  // default), "viridis" (dark purple to yellow) or "magma" (deep purple
-  // to pale yellow). Viridis and magma read the same with any color
-  // vision. Applies to the patch raster, the buildings, the point lines
-  // and the key.
-  signalColors: "rainbow",
+  // The signal (RSL) colors: "auto" (the default) follows the basemap,
+  // "rainbow" (red weak to green strong) on the satellite imagery and
+  // "viridis" (dark purple to yellow) on the street map, until a palette
+  // is picked in the key; "rainbow", "viridis" or "magma" (deep purple to
+  // pale yellow) use that palette throughout. Viridis and magma read the
+  // same with any color vision. Applies to the patch raster, the
+  // buildings, the link budget lines and the key.
+  signalColors: "auto",
   // Reverse the signal (RSL) color scale. Off (false, the default): green
   // is the strongest signal and red the weakest, at the threshold. On
   // (true): red is the strongest and green the weakest, the order cnHeat

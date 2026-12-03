@@ -3,159 +3,247 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RF Reveal map sample</title>
-  <link rel="stylesheet" href="styles.css">
+  <title>RF Reveal map</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#17191D">
+  <!-- The fonts are served with the page (vendor/fonts, SIL Open Font
+       License), so the panels look the same where Google Fonts is blocked. -->
+  <link rel="stylesheet" href="vendor/fonts/fonts.css">
+  <link rel="stylesheet" href="styles.css?v=0.9.0">
 </head>
-<body>
-  <div class="app">
-    <aside class="panel">
-      <h1>RF Reveal map</h1>
-      <div class="modes" role="radiogroup" aria-label="Mode">
-        <label><input type="radio" name="mode" value="patch" checked> Patches</label>
-        <label><input type="radio" name="mode" value="buildings"> Buildings</label>
-      </div>
-      <p class="hint" data-mode="patch">Click the map to evaluate a patch at that point using the ticked towers. The result opens in a popup at the point, and each patch's raster stays on the map with a circle at the patch radius.</p>
-      <p class="hint" data-mode="buildings">Evaluate buildings colors every building footprint around the ticked towers, or inside a window you draw, by its coverage; click a building for its figures.</p>
-      <p class="hint">Right-click anywhere for the signal from each ticked tower to that point and the bearing to it: lines are drawn to the towers and a card lists the figures. Drag the card out of the way; its Hide button or the next right-click removes it.</p>
-      <p class="hint" id="extent">Loading the elevation extent…</p>
-      <p data-mode="patch"><button id="clear" type="button" disabled>Clear rasters</button></p>
+<body data-mode="patch">
+  <!-- The map fills the window; every panel floats over it. -->
+  <div id="map" aria-label="Map"></div>
 
-      <section>
-        <h2>Towers <small id="towerCount"></small></h2>
-        <div id="towers" class="towers"></div>
-      </section>
-
-      <section>
-        <h2>Options <small id="unitsNote">(metric)</small></h2>
-        <label class="field" data-mode="patch"><span>Patch radius (<span data-unit="length">m</span>)</span><input id="radius" type="number" value="20" min="1" max="100"></label>
-        <label class="field" data-mode="patch"><span>Receiver above ground (<span data-unit="length">m</span>)</span><input id="aboveGround" type="number" value="5" min="0" max="60"></label>
-        <label class="field"><span>Receiver above rooftop (<span data-unit="length">m</span>)</span><input id="aboveSurface" type="number" value="2" min="0" max="60"></label>
-        <label class="field"><span>Minimum signal (dBm)</span><input id="minSignalDbm" type="number" value="-80" min="-120" max="-30"></label>
-        <label class="row"><input id="enableLOS" type="checkbox" checked> <span>Line of sight</span></label>
-        <label class="row"><input id="enableNLOS" type="checkbox" checked> <span>Non-line-of-sight <small>(diffraction, vegetation; not at 28 or 60 GHz)</small></span></label>
-        <label class="field"><span>Receiver clearance (<span data-unit="length">m</span>) <small>NLOS profile</small></span><input id="rxClearance" type="number" value="3" min="1" max="20" step="0.5"></label>
-        <label class="field"><span>Atmosphere</span><select id="atmosphere">
-          <option value="none" selected>none (free space)</option>
-          <option value="dry">dry (gases, light rain)</option>
-          <option value="wet">wet (gases, heavy rain)</option>
-        </select></label>
-      </section>
-
-      <section data-mode="buildings">
-        <h2>Buildings <small id="buildingCount"></small></h2>
-        <label class="field"><span>Select</span><select id="buildingSelect">
-          <option value="radius" selected>around the ticked towers</option>
-          <option value="window">in a window drawn on the map</option>
-        </select></label>
-        <label class="field" id="buildingRadiusField"><span>Radius around towers (<span data-unit="length">m</span>)</span><input id="buildingRadius" type="number" value="1000" min="50" max="3000" step="50"></label>
-        <p class="hint" id="windowHint" hidden>Press Draw window, then drag on the map with the left mouse button; or hold Shift and drag at any time. The map pans, zooms and answers right clicks as usual; Esc cancels a drag, and a new window replaces the old. Evaluate buildings sends every building whose center is inside it to the ticked towers.</p>
-        <p class="buttons" id="windowButtons" hidden>
-          <button id="drawWindow" type="button">Draw window</button>
-          <button id="removeWindow" type="button" disabled>Remove window</button>
-        </p>
-        <p id="windowInfo" class="status" hidden></p>
-        <label class="field"><span>Color by</span><select id="colorBy">
-          <option value="coverage" selected>coverage %</option>
-          <option value="signal">3rd strongest cell (dBm)</option>
-        </select></label>
-        <p class="buttons">
-          <button id="evaluateBuildings" type="button" disabled>Evaluate buildings</button>
-          <button id="stopBuildings" type="button" disabled>Stop</button>
-          <button id="clearBuildings" type="button" disabled>Clear buildings</button>
-        </p>
-        <p id="buildingStatus" class="status" hidden></p>
-        <p id="buildingError" class="error" hidden></p>
-      </section>
-
-      <section>
-        <h2>Result</h2>
-        <p id="status" class="status" hidden></p>
-        <p id="error" class="error" hidden></p>
-        <div id="result"></div>
-      </section>
-
-      <section class="legend">
-        <h2 id="legendTitle">Key</h2>
-        <label class="field"><span>Colors</span><select id="signalPalette"></select></label>
-        <div id="legend" class="swatches"></div>
-      </section>
-      <p class="version">rfreveal-map sample 0.8.26 · <button id="aboutOpen" class="link" type="button">About and data credits</button></p>
-    </aside>
-    <div class="map-col">
-      <div id="map" class="map"></div>
-      <!-- The path profile drawer (profile.js): opened by a Profile link on
-           a row of the point card or the panel, closed by its button, the
-           card's Hide button or the next right click. -->
-      <section id="profile" class="drawer" hidden aria-label="Path profile">
-        <div id="profileHandle" class="drawer-handle" title="Drag to resize"></div>
-        <div class="drawer-head">
-          <p><b id="profileTitle"></b> <span id="profileStatus" class="status"></span></p>
-          <span class="drawer-tools">
-            <span id="profileRange" class="muted"></span>
-            <button id="profilePanLeft" type="button" title="Pan toward the AP (or drag the chart)">&#9664;</button>
-            <button id="profileZoomOut" type="button" title="Zoom out (or wheel)">&minus;</button>
-            <button id="profileZoomIn" type="button" title="Zoom in (or wheel)">+</button>
-            <button id="profilePanRight" type="button" title="Pan toward the point (or drag the chart)">&#9654;</button>
-            <button id="profileFull" type="button" title="Show the whole path (or double click)">Full</button>
-            <button id="profileClose" type="button" class="hide" title="Close the profile">Close</button>
-          </span>
-        </div>
-        <div id="profileChart" class="chart" title="Drag to pan, wheel to zoom, double click for the whole path"></div>
-        <p id="profileReadout" class="readout muted"></p>
-        <p id="profileCaption" class="caption"></p>
-      </section>
+  <!-- Brand bar: the mark, the dataset the service reads, the basemap. -->
+  <header id="brand" class="glass">
+    <span class="logo"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect x=".5" y=".5" width="31" height="31" rx="7" fill="#17191D" stroke="#3A414B"/><g transform="translate(4 4)"><path d="M12 11.5 8.2 22M12 11.5 15.8 22M9.4 18.6h5.2" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="9.5" r="1.8" fill="#F5A524"/><path d="M8.2 5.8a5.3 5.3 0 0 0 0 7.4m7.6-7.4a5.3 5.3 0 0 1 0 7.4" fill="none" stroke="#F5A524" stroke-width="1.6" stroke-linecap="round"/><path d="M5.3 2.9a9.4 9.4 0 0 0 0 13.2M18.7 2.9a9.4 9.4 0 0 1 0 13.2" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></g></svg>RF Reveal</span>
+    <span class="vrule"></span>
+    <span class="dataset mono"><span id="live" class="led"></span><span id="extent">connecting…</span></span>
+    <div class="seg" id="basemapSeg" role="radiogroup" aria-label="Basemap">
+      <button type="button" role="radio" aria-checked="true" data-basemap="hybrid">Satellite</button>
+      <button type="button" role="radio" aria-checked="false" data-basemap="roadmap">Map</button>
     </div>
-    <!-- The debug pane: the last request sent to the service and its reply,
-         pretty printed, each in its own scrolling box. -->
-    <aside id="debug" class="debug" hidden aria-label="Debug: last request and reply">
-      <div class="debug-head">
-        <p id="debugSummary" class="muted">No request sent yet.</p>
-        <label class="row"><input id="debugShorten" type="checkbox" checked> <small>shorten long strings (the base64 raster)</small></label>
-        <p class="debug-actions">
-          <button id="saveExchange" type="button" class="copy" title="Save the last request and reply, with the service's request id, as a file to attach to a support report">Save request + reply</button>
-          <button id="diagnostics" type="button" class="copy" title="Download the service's diagnostics report (health, configuration, counters, recent log lines) as a zip for support">Diagnostics report</button>
-        </p>
-      </div>
-      <section class="debug-pane">
-        <h2>Sent <button id="copyRequest" type="button" class="copy">Copy</button></h2>
-        <pre id="debugRequest"></pre>
-      </section>
-      <section class="debug-pane">
-        <h2>Received <button id="copyReply" type="button" class="copy">Copy</button></h2>
-        <pre id="debugReply"></pre>
-      </section>
-    </aside>
-    <button id="debugToggle" type="button" class="debug-toggle" aria-pressed="false" title="Show the last request sent to the service and its reply">Debug</button>
-  </div>
+    <button id="debugToggle" type="button" class="chip" aria-pressed="false" title="Show the last request sent to the service and its reply">Debug</button>
+    <!-- Phones only: opens the setup panel as a full-screen sheet. -->
+    <button id="setupToggle" type="button" class="ibtn phone-only" aria-label="Setup" aria-expanded="false" aria-controls="setup"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+  </header>
 
-  <!-- geotiff.js, vendored from npm (license alongside), decodes the raster. -->
-  <script src="vendor/geotiff-2.1.3.js"></script>
-  <!-- Settings (config.js, committed with an empty key), then your own
-       overrides (config.local.js, not committed; optional). -->
-  <script src="config.js"></script>
-  <script src="config.local.js" onerror="this.remove()"></script>
-  <!-- The modules are fetched with the sample version in their URL, so a
-       plain reload after an update gets the current scripts rather than
-       a mix of cached old ones (browsers keep ES modules served without
-       cache headers for a while). The import map rewrites every import
-       of the modules, including the imports between them; bump the
-       version here and in the footer with each change. -->
-  <script type="importmap">
-  {
-    "imports": {
-      "./patch.js": "./patch.js?v=0.8.26",
-      "./building.js": "./building.js?v=0.8.26",
-      "./towers.js": "./towers.js?v=0.8.26",
-      "./point.js": "./point.js?v=0.8.26",
-      "./debug.js": "./debug.js?v=0.8.26",
-      "./extent.js": "./extent.js?v=0.8.26",
-      "./profile.js": "./profile.js?v=0.8.26"
-    }
-  }
-  </script>
-  <dialog id="about" aria-labelledby="aboutTitle">
+  <!-- The reading: the latest result. A patch shows its two headline
+       figures and a meter; every result has its full figures under Details. -->
+  <section id="reading" class="glass" aria-label="Result" aria-live="polite" hidden>
+    <div class="r-head">
+      <p class="lbl" id="r-title">Patch</p>
+      <button type="button" class="xbtn" id="r-close" aria-label="Close the result"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div id="r-summary">
+      <div class="r-figs">
+        <div><div class="mono big" id="r-cov">–</div><div class="r-by" id="r-cov-by">covered</div></div>
+        <div><div class="mono big" id="r-sig">–</div><div class="r-by" id="r-sig-by">strongest</div></div>
+      </div>
+      <div class="meter" aria-hidden="true"><div class="bar" id="r-bar"></div><div class="tick" id="r-tick"></div><div class="ends mono"><span id="r-weak">−80</span><span>−45</span></div></div>
+      <div class="r-paths" id="r-paths"></div>
+      <p class="mono r-meta" id="r-meta"></p>
+    </div>
+    <details id="r-details">
+      <summary>Details</summary>
+      <div id="result" class="result"></div>
+    </details>
+  </section>
+
+  <!-- Setup: towers, receiver, propagation, the buildings run, and the
+       less used settings under More. -->
+  <aside id="setup" class="glass" aria-label="Setup">
+    <div class="sheet-head phone-only">
+      <h2 class="lbl bright">Setup</h2>
+      <button id="setupClose" type="button" class="btn primary">Done</button>
+    </div>
+    <section>
+      <h2 class="lbl">Towers</h2>
+      <div class="tp" id="tp">
+        <button type="button" class="tp-trig" id="tp-trig" aria-haspopup="dialog" aria-expanded="false" aria-controls="tp-pop">
+          <span class="tp-sum" id="tp-sum"></span><span class="mono tp-radios" id="tp-radios"></span>
+          <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="tp-pop" id="tp-pop" role="dialog" aria-label="Choose towers" hidden>
+          <div class="tp-bar">
+            <span class="tp-search">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+              <input type="search" id="tp-filter" aria-label="Filter towers" placeholder="Filter">
+            </span>
+            <button type="button" class="tp-link" id="tp-all">All</button><button type="button" class="tp-link" id="tp-none">None</button>
+          </div>
+          <ul class="tp-list" id="tp-list" aria-label="Towers"></ul>
+          <p class="tp-foot mono" id="tp-foot"></p>
+        </div>
+      </div>
+    </section>
+    <section>
+      <h2 class="lbl">Receiver</h2>
+      <div class="row" data-mode="patch link"><label for="radius">Patch radius</label><div class="num-in"><input id="radius" type="number"><span class="unit" data-unit="length">m</span></div></div>
+      <div class="row" data-mode="patch link"><label for="aboveGround">Above ground</label><div class="num-in"><input id="aboveGround" type="number"><span class="unit" data-unit="length">m</span></div></div>
+      <div class="row"><label for="aboveSurface">Above rooftop</label><div class="num-in"><input id="aboveSurface" type="number"><span class="unit" data-unit="length">m</span></div></div>
+      <div class="row"><label for="minSignalDbm">Threshold</label><div class="num-in"><input id="minSignalDbm" type="number" value="-80" min="-120" max="-30" step="1"><span class="unit">dBm</span></div></div>
+    </section>
+    <section>
+      <h2 class="lbl">Propagation</h2>
+      <label class="row">Line of sight<input class="tg" type="checkbox" id="enableLOS" checked></label>
+      <label class="row"><span>Diffraction + foliage<span class="sub">NLOS; line of sight only at 28 and 60 GHz</span></span><input class="tg" type="checkbox" id="enableNLOS" checked></label>
+    </section>
+    <!-- Phones only: the basemap, the debug switch and the key move here. -->
+    <section id="phoneView" class="phone-only">
+      <h2 class="lbl">Map</h2>
+      <div class="pv-row" id="phoneViewRow"></div>
+    </section>
+    <details class="more">
+      <summary class="lbl">More settings</summary>
+      <div class="row"><label for="rxClearance">Receiver clearance<span class="sub">Height the NLOS profile keeps clear at the receiver</span></label><div class="num-in"><input id="rxClearance" type="number" min="0"><span class="unit" data-unit="length">m</span></div></div>
+      <div class="stack">
+        <span class="row-lbl" id="atmLbl">Atmosphere</span>
+        <div class="seg full" role="radiogroup" aria-labelledby="atmLbl">
+          <button type="button" role="radio" aria-checked="true" data-atm="none">None</button>
+          <button type="button" role="radio" aria-checked="false" data-atm="dry">Dry</button>
+          <button type="button" role="radio" aria-checked="false" data-atm="wet">Wet</button>
+        </div>
+        <input type="hidden" id="atmosphere" value="none">
+        <span class="sub" id="atmNote">Free space: no gas or rain loss.</span>
+      </div>
+      <div class="row"><span>Units</span><span class="mono dim" id="unitsNote">metric</span></div>
+      <p class="hint">Units are set in config.js. <button id="resetSettings" type="button" class="link">Reset to defaults</button></p>
+    </details>
+  </aside>
+
+  <!-- The key: the signal colors (or the building coverage ramp), with the
+       data credits, which the footprints' license asks to be on the map. -->
+  <section id="key" class="glass" aria-label="Key">
+    <div class="key-head"><h2 class="lbl" id="legendTitle">Signal dBm</h2>
+      <select id="signalPalette" class="sel small" aria-label="Color scale"></select></div>
+    <div id="ramp" class="ramp"></div>
+    <div class="ticks mono" id="ticks"></div>
+    <div id="legend" class="swatches"></div>
+    <p class="key-note" id="palette-note"></p>
+    <p class="credit">Buildings: Microsoft Building Footprints · © OpenStreetMap contributors (ODbL) · Elevation: USGS 3DEP · <button id="aboutOpen" class="link" type="button">About</button></p>
+  </section>
+
+  <!-- The buildings run, above the dock with the Buildings tool: which
+       footprints (around the towers or in a drawn window), the coloring,
+       and the run's progress. -->
+  <section id="runbar" class="glass" data-mode="buildings" aria-label="Buildings run">
+    <div class="rb-row">
+      <div class="seg" role="radiogroup" aria-label="Which buildings">
+        <button type="button" role="radio" aria-checked="true" data-select="radius">Around towers</button>
+        <button type="button" role="radio" aria-checked="false" data-select="window">Drawn window</button>
+      </div>
+      <span class="rb-field" id="buildingRadiusField"><label for="buildingRadius">Radius</label><span class="num-in"><input id="buildingRadius" type="number"><span class="unit" data-unit="length">m</span></span></span>
+      <span class="rb-field" id="windowControls" hidden>
+        <button id="drawWindow" type="button" class="btn" title="Then drag on the map with the left button; or hold Shift and drag at any time. Esc cancels; a new window replaces the old.">Draw window</button>
+        <button id="removeWindow" type="button" class="btn ghost" disabled>Remove</button>
+      </span>
+      <span class="spacer"></span>
+      <div class="seg" role="radiogroup" aria-label="Color buildings by">
+        <button type="button" role="radio" aria-checked="true" data-colorby="coverage" title="Share of the roof's cells at or above the threshold">Coverage</button>
+        <button type="button" role="radio" aria-checked="false" data-colorby="signal" title="The 3rd strongest cell of the roof">Signal</button>
+      </div>
+    </div>
+    <div class="rb-row">
+      <div class="rb-prog">
+        <div class="pbar" id="buildingBar" role="progressbar" aria-label="Buildings evaluated" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><i></i></div>
+        <div class="rb-text mono"><span id="buildingStatus"></span><span id="buildingBatch" class="dim"></span></div>
+      </div>
+      <button id="evaluateBuildings" type="button" class="btn primary" disabled>Evaluate</button>
+      <button id="stopBuildings" type="button" class="btn ghost" disabled>Stop</button>
+    </div>
+  </section>
+
+  <!-- The tools: what a click on the map does. A right click is always a
+       link budget. -->
+  <nav id="dock" class="glass" aria-label="Tools">
+    <button type="button" class="tool" data-tool="patch" aria-pressed="true" title="Click the map to rate a patch">Patch <kbd>P</kbd></button>
+    <button type="button" class="tool" data-tool="link" aria-pressed="false" title="Click the map for the signal from each tower (right click works with any tool)">Link budget <kbd>L</kbd></button>
+    <button type="button" class="tool" data-tool="buildings" aria-pressed="false" title="Rate building footprints">Buildings <kbd>B</kbd></button>
+    <span class="vrule tall"></span>
+    <button type="button" class="ibtn" id="clear" aria-label="Clear the map" title="Clear the map" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+    <p class="dock-credit phone-only">Tap the map with a tool · Buildings: Microsoft, © OpenStreetMap contributors (ODbL) · Elevation: USGS 3DEP · <button class="link" type="button" data-about>About</button></p>
+  </nav>
+
+  <div id="toast" class="glass" role="status" hidden></div>
+
+  <!-- The path profile drawer (profile.js): opened by a Profile link on
+       the link budget card, closed by its button or the next link budget. -->
+  <section id="profile" class="drawer" hidden aria-labelledby="profileTitle">
+    <div id="profileHandle" class="drawer-handle" title="Drag to resize"></div>
+    <div class="drawer-head">
+      <h2 class="lbl bright" id="profileTitle">Profile</h2>
+      <span class="mono p-sig" id="profileSignal"></span>
+      <span class="tag" id="profileTag" hidden></span>
+      <span class="mono dim p-facts" id="profileFacts"></span>
+      <span class="mono dim" id="profileStatus"></span>
+      <span class="spacer"></span>
+      <div class="drawer-tools" role="toolbar" aria-label="Profile view">
+        <span id="profileRange" class="mono dim"></span>
+        <button id="profilePanLeft" type="button" class="ibtn b" title="Pan toward the tower (or drag the chart)" aria-label="Pan toward the tower">‹</button>
+        <button id="profileZoomOut" type="button" class="ibtn b" title="Zoom out (or wheel)" aria-label="Zoom out">−</button>
+        <button id="profileZoomIn" type="button" class="ibtn b" title="Zoom in (or wheel)" aria-label="Zoom in">+</button>
+        <button id="profilePanRight" type="button" class="ibtn b" title="Pan toward the point (or drag the chart)" aria-label="Pan toward the point">›</button>
+        <button id="profileFull" type="button" class="ibtn b wide" title="Show the whole path (or double click)">Fit</button>
+        <button id="profileClose" type="button" class="xbtn" aria-label="Close the profile"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </div>
+    <div id="profileChart" class="chart" title="Drag to pan, wheel to zoom, double click for the whole path"></div>
+    <div class="p-legend">
+      <span class="sw"><i class="ground"></i>Ground</span>
+      <span class="sw"><i class="surface"></i>Buildings</span>
+      <span class="sw"><i class="veg"></i>Trees</span>
+      <span class="sw"><i class="fresnel"></i>Fresnel zone</span>
+      <span class="sw" id="profileTightest"><i class="tight"></i><span></span></span>
+      <span class="mono dim p-loss" id="profileLoss"></span>
+      <span class="mono p-readout" id="profileReadout" aria-live="off"></span>
+    </div>
+  </section>
+
+  <!-- The debug pane: the last request sent to the service and its reply,
+       pretty printed, each in its own scrolling box. -->
+  <!-- The debug pane: the requests the page sent and the service's
+       replies, for developers and for support reports. -->
+  <aside id="debug" class="glass debug" hidden aria-label="Debug: requests and replies">
+    <div class="dbg-head">
+      <h2 class="lbl bright">Debug</h2>
+      <span class="dim dbg-what">requests to the service and its replies</span>
+      <button id="debugClose" type="button" class="xbtn" aria-label="Close the debug pane"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="dbg-x">
+      <select id="debugHistory" class="sel mono" aria-label="Exchange shown"><option>No request sent yet.</option></select>
+      <div class="dbg-facts">
+        <span class="tag" id="debugState" hidden></span>
+        <span class="mono" id="debugTime"></span>
+        <span class="mono dim" id="debugSize"></span>
+      </div>
+      <p class="mono dbg-id" id="debugIdRow" hidden>request id <span id="debugId"></span> <button id="copyId" type="button" class="tp-link">Copy</button></p>
+      <p class="dbg-err" id="debugError" hidden></p>
+      <p id="debugSummary" class="sr-only" aria-live="polite"></p>
+    </div>
+    <div class="dbg-tabs" role="tablist" aria-label="Request or reply">
+      <button type="button" role="tab" id="tabRequest" aria-selected="false" aria-controls="debugRequest">Sent</button>
+      <button type="button" role="tab" id="tabReply" aria-selected="true" aria-controls="debugReply">Received</button>
+      <span class="spacer"></span>
+      <label class="dbg-short"><input id="debugShorten" class="tg sm" type="checkbox" checked><span>Shorten long strings</span></label>
+      <button id="copyJSON" type="button" class="tp-link" title="Copy the full JSON shown">Copy</button>
+    </div>
+    <pre id="debugRequest" role="tabpanel" aria-labelledby="tabRequest" hidden></pre>
+    <pre id="debugReply" role="tabpanel" aria-labelledby="tabReply"></pre>
+    <div class="dbg-support">
+      <p class="lbl">For support</p>
+      <div class="btns">
+        <button id="saveExchange" type="button" class="btn" title="Save the request and reply shown, with the service's request id, as a file to attach to a support report">Save request + reply</button>
+        <button id="diagnostics" type="button" class="btn" title="Download the service's diagnostics report (health, configuration, counters, recent log lines) as a zip">Diagnostics report</button>
+      </div>
+      <p class="hint">Attach these to an email to support. Neither holds anything but this page's requests and the service's own state.</p>
+    </div>
+  </aside>
+
+  <dialog id="about" class="glass" aria-labelledby="aboutTitle">
     <h2 id="aboutTitle">About this demo</h2>
-    <p><strong>rfreveal-map</strong>, sample 0.8.26: an open-source web page that shows what the
+    <p><strong>rfreveal-map</strong>, sample <span class="mono">0.9.0</span>: an open-source web page that shows what the
       RF Reveal service computes. <span id="aboutService">Service: not reached yet.</span></p>
     <h3>Data credits</h3>
     <ul>
@@ -179,10 +267,38 @@
         <a href="https://github.com/winwaed/RFReveal_websamples/blob/main/NOTICE" target="_blank" rel="noopener">NOTICE</a>).
         The demo is open source; the RF Reveal service it talks to is commercial software, and "RF Reveal" is a product name the license does not grant.</li>
       <li>geotiff.js, MIT License, © 2015 EOX IT Services GmbH (<code>vendor/</code>).</li>
+      <li>Fonts: IBM Plex Sans and IBM Plex Mono (© IBM Corp.) and Bricolage Grotesque (© The Bricolage Grotesque Project Authors), SIL Open Font License 1.1 (<code>vendor/fonts/</code>).</li>
       <li>Propagation in the service follows ITU-R recommendations (P.526, P.833, P.676, P.835, P.838); the service's own NOTICE lists its third-party components.</li>
     </ul>
-    <p class="buttons"><button id="aboutClose" type="button">Close</button></p>
+    <div class="btns end"><button id="aboutClose" type="button" class="btn">Close</button></div>
   </dialog>
-  <script type="module" src="app.js?v=0.8.26"></script>
+
+  <!-- geotiff.js, vendored from npm (license alongside), decodes the raster. -->
+  <script src="vendor/geotiff-2.1.3.js"></script>
+  <!-- Settings (config.js, committed with an empty key), then your own
+       overrides (config.local.js, not committed; optional). -->
+  <script src="config.js"></script>
+  <script src="config.local.js" onerror="this.remove()"></script>
+  <!-- The modules are fetched with the sample version in their URL, so a
+       plain reload after an update gets the current scripts rather than
+       a mix of cached old ones (browsers keep ES modules served without
+       cache headers for a while). The import map rewrites every import
+       of the modules, including the imports between them; bump the
+       version here, in the About dialog and in app.js with each change. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "./patch.js": "./patch.js?v=0.9.0",
+      "./building.js": "./building.js?v=0.9.0",
+      "./towers.js": "./towers.js?v=0.9.0",
+      "./units.js": "./units.js?v=0.9.0",
+      "./point.js": "./point.js?v=0.9.0",
+      "./debug.js": "./debug.js?v=0.9.0",
+      "./extent.js": "./extent.js?v=0.9.0",
+      "./profile.js": "./profile.js?v=0.9.0"
+    }
+  }
+  </script>
+  <script type="module" src="app.js?v=0.9.0"></script>
 </body>
 </html>

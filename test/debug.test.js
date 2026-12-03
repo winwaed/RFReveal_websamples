@@ -88,3 +88,43 @@ test("fetchJSON traces the request, the reply and failures", async () => {
     globalThis.fetch = saved;
   }
 });
+
+const { exchangeState, routeOf, historyLabel, remember, highlightJSON } = await import("../debug.js");
+
+test("exchangeState and routeOf", () => {
+  assert.equal(exchangeState(null), "none");
+  assert.equal(exchangeState({ status: null }), "waiting");
+  assert.equal(exchangeState({ status: 200 }), "ok");
+  assert.equal(exchangeState({ status: 400 }), "error");
+  assert.equal(exchangeState({ status: null, error: "net" }), "error");
+  assert.equal(routeOf({ url: "http://localhost:8080/api/v1/patch?x=1" }), "/api/v1/patch?x=1");
+  assert.equal(routeOf({ url: "towers.json" }), "towers.json");
+});
+
+test("historyLabel shows the time, route and outcome", () => {
+  const at = new Date(2026, 11, 2, 9, 5, 7);
+  assert.equal(historyLabel({ method: "POST", url: "http://h/api/v1/point", status: 200, ms: 1500 }, at), "09:05:07 POST /api/v1/point · 200 · 1.5 s");
+  assert.equal(historyLabel({ method: "GET", url: "http://h/api/v1/extent", status: null }, at), "09:05:07 GET /api/v1/extent · waiting");
+  assert.equal(historyLabel({ method: "GET", url: "http://h/x", error: "boom" }, at), "09:05:07 GET /x · failed");
+});
+
+test("remember keeps each exchange once, newest first, up to max", () => {
+  const list = [];
+  const a = { n: 1 }, b = { n: 2 };
+  remember(list, a); remember(list, a); remember(list, b);
+  assert.deepEqual(list.map((e) => e.x), [b, a]);
+  for (let i = 0; i < 5; i++) remember(list, { i }, 3);
+  assert.equal(list.length, 3);
+});
+
+test("highlightJSON marks keys, strings, numbers and literals, escaped", () => {
+  const h = highlightJSON(JSON.stringify({ a: "<b>", n: -1.5e3, t: true, z: null, arr: [1] }, null, 2));
+  assert.match(h, /<span class="j-k">"a"<\/span>: <span class="j-s">"&lt;b&gt;"<\/span>/);
+  assert.match(h, /<span class="j-n">-1500<\/span>/);
+  assert.match(h, /<span class="j-b">true<\/span>/);
+  assert.match(h, /<span class="j-b">null<\/span>/);
+  assert.equal(highlightJSON("(no reply: <x>)"), "(no reply: &lt;x&gt;)");
+  assert.equal(highlightJSON("<" + "x".repeat(20), { maxChars: 5 }), "&lt;" + "x".repeat(20));
+  const s = JSON.stringify({ q: 'he said \\"hi\\"' }, null, 2);
+  assert.equal(highlightJSON(s).replace(/<[^>]+>/g, "").replace(/&quot;/g, '"'), s);
+});

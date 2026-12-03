@@ -55,3 +55,61 @@ export function formatBytes(n) {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / 1024 / 1024).toFixed(2)} MB`;
 }
+
+// exchangeState is where an exchange stands: "waiting" until the reply is
+// in, "error" when it failed or the status is not 2xx, else "ok".
+export function exchangeState(x) {
+  if (!x) return "none";
+  if (x.error) return "error";
+  if (x.status == null) return "waiting";
+  return x.status >= 200 && x.status < 300 ? "ok" : "error";
+}
+
+// routeOf is the path of an exchange's URL without the scheme and host,
+// e.g. "/api/v1/patch".
+export function routeOf(x) {
+  if (!x?.url) return "";
+  try {
+    const u = new URL(x.url);
+    return u.pathname + u.search;
+  } catch {
+    return x.url;
+  }
+}
+
+// historyLabel is one line for the list of recent exchanges: the time it
+// started, the method and route, and the status or state.
+export function historyLabel(x, at) {
+  const t = at instanceof Date ? at.toTimeString().slice(0, 8) : "";
+  const s = exchangeState(x);
+  const end = s === "waiting" ? "waiting" : x.error ? "failed" : `${x.status} · ${formatMs(x.ms)}`;
+  return `${t} ${x.method} ${routeOf(x)} · ${end}`.trim();
+}
+
+// remember adds an exchange to the front of a recent list, once (the trace
+// hook sees the same record going out and coming back), and keeps at most
+// max entries. It returns the list.
+export function remember(list, x, max = 20) {
+  if (!x || list.some((e) => e.x === x)) return list;
+  list.unshift({ x, at: new Date() });
+  if (list.length > max) list.length = max;
+  return list;
+}
+
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
+const esc = (s) => s.replace(/[&<>]/g, (c) => ESC[c]);
+
+// highlightJSON turns pretty-printed JSON into HTML with spans for keys
+// (j-k), strings (j-s), numbers (j-n) and true/false/null (j-b). Text that
+// is not JSON comes back escaped and unmarked. Over maxChars it is only
+// escaped, to keep a megabyte raster cheap.
+export function highlightJSON(text, { maxChars = 400000 } = {}) {
+  if (!text) return "";
+  if (text.length > maxChars) return esc(text);
+  return text.replace(/("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([^"\d\-tfn]+|.)/g, (m, str, colon, num, lit, other) => {
+    if (str) return colon ? `<span class="j-k">${esc(str)}</span>${colon}` : `<span class="j-s">${esc(str)}</span>`;
+    if (num) return `<span class="j-n">${num}</span>`;
+    if (lit) return `<span class="j-b">${lit}</span>`;
+    return esc(other);
+  });
+}

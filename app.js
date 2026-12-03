@@ -1,69 +1,73 @@
-// The page: a Google map with the towers, checkboxes, options, and a
-// click handler that fetches a patch, draws its raster with a circle at
-// the patch radius and opens a popup with the reply (one popup at a
-// time). Rasters and circles stay on the map until the Clear button
-// removes them; where rasters overlap, each pixel shows the strongest
-// signal of the patches covering it (see patch.js, "combining several
-// patches"), and the circles draw above every raster. A Debug button at
-// the top right opens a pane showing the last request sent to the
-// service and its reply (debug.js). The buildings mode (building.js)
-// sends the OpenStreetMap footprints within a radius of the ticked towers
-// to the building endpoint in batches and colors them on the map's Data
-// layer as the replies arrive; a click on a building opens its figures.
-// The two modes are
-// exclusive: the mode switch shows one mode's controls, overlays and key
-// at a time, so the key never mixes the two palettes. In either mode a
-// right click asks the point endpoint (point.js) for the link budget from
-// every radio of the ticked towers to that point: a line is drawn from the
-// point to each tower, colored by the best signal, and a card beside the
-// point lists the figures and bearings; the card can be dragged out of the
-// way, and its Hide button removes it with the lines; the next right
-// click replaces them.
+// The page, design "Instrument": a full-window Google map with graphite
+// panels floating over it. The tool dock says what a click on the map does:
+// Patch fetches a patch, draws its raster with a circle at the patch radius
+// and shows the figures in the reading card (rasters stay until Clear; where
+// they overlap each pixel shows the strongest signal, see patch.js);
+// Link budget asks the point endpoint (point.js) for the signal from every
+// radio of the switched-on towers, draws a line to each tower and a card
+// beside the point, with a path profile (profile.js) per radio in a drawer;
+// Buildings sends the footprints around the towers, or inside a drawn
+// window, to the building endpoint in batches and colors them as the
+// replies arrive (building.js). A right click is a link budget with any
+// tool. The towers are drawn by the page (an OverlayView, no Map ID), so the
+// map's own style can hide shops and bus stops. The Debug button shows the
+// last request and reply (debug.js).
 
-import { PALETTES, buildRequest, decodeRaster, fetchPatch, flagsValid, maskUnder, mergeStrongest, rasterToDataURL, setSignalColorReversed, setSignalPalette, signalColor, signalPalette } from "./patch.js";
+import { PALETTES, strengthColor, buildRequest, decodeRaster, fetchPatch, flagsValid, maskUnder, mergeStrongest, rasterToDataURL, setSignalColorReversed, setSignalPalette, signalColor, signalPalette } from "./patch.js";
 import { batches, bestRadiosPerTower, buildBuildingRequest, buildingColor, coverageColor, fetchBuildings, loadBuildings, normalizeWindow, selectInWindow, selectWithin, toFeature, windowSizeM } from "./building.js";
 import { loadTowers } from "./towers.js";
 import { FIELDS, convertTowers, distanceUnit, kmToDistance, lengthUnit, normalizeUnits, toMeters, unitsName } from "./units.js";
 import { buildPointRequest, degrees, fetchPoint, heightText, lineStyle, rgb, towerRows } from "./point.js";
-import { exchangeSummary, prettyJSON, savedExchange, savedExchangeName } from "./debug.js";
-import { binAt, buildProfileRequest, chartLayout, chartSVG, covers as viewCovered, fetchProfile, fetchWindow, panRange, profileCaption, profileTitle, rangeLabel, readout, viewOf, zoomRange } from "./profile.js";
+import { exchangeState, exchangeSummary, formatBytes, formatMs, highlightJSON, historyLabel, prettyJSON, remember, routeOf, savedExchange, savedExchangeName } from "./debug.js";
+import { binAt, buildProfileRequest, chartLayout, chartSVG, covers as viewCovered, distanceLabel, fetchProfile, fetchWindow, fmtDistance, panRange, profileCaption, rangeLabel, unitLabel, readout, viewOf, zoomRange } from "./profile.js";
 import { extentSummary, fetchExtent, maskPaths } from "./extent.js";
 
 const config = window.RFREVEAL_CONFIG || {};
 // SAMPLE_VERSION names this page in saved files; keep it with the footer and import map in index.html.
-const SAMPLE_VERSION = "rfreveal-map sample 0.8.26";
+const SAMPLE_VERSION = "rfreveal-map sample 0.9.0";
 const API_BASE = (config.apiBase || "http://localhost:8080").replace(/\/+$/, "");
 // The page's length units (units.js): every request carries them, every
 // figure shown is in them.
 const UNITS = normalizeUnits(config.units);
-const MAP_ID = config.mapId || "DEMO_MAP_ID";
-// The signal color scale: the config's palette (rainbow, viridis or
-// magma; the Colors selector changes it), strong to weak, or reversed
-// when the config says so.
-if (config.signalColors && setSignalPalette(config.signalColors) !== config.signalColors) {
+// The signal color scale: "auto" (the default) follows the basemap,
+// Rainbow on the satellite imagery and Viridis on the street map, until a
+// palette is picked in the key; a named palette (rainbow, viridis or
+// magma) is used throughout. Reversed when the config says so.
+let paletteAuto = !config.signalColors || config.signalColors === "auto";
+if (!paletteAuto && setSignalPalette(config.signalColors) !== config.signalColors) {
   console.warn(`config.signalColors: unknown palette "${config.signalColors}", using rainbow`);
 }
 setSignalColorReversed(config.reverseSignalColors);
-const ON = { background: "#1565c0", border: "#0d47a1" };
-const OFF = { background: "#9e9e9e", border: "#616161" };
+// The strong end of every signal scale on the page (the key, the meter).
+const STRONG = -45;
 
 const $ = (id) => document.getElementById(id);
 let TOWERS = []; // from towers.json, see towers.js
 let MAP_CENTER = null;
 const enabled = new Set();
-const markers = {}; // tower id -> { marker, pin }
+const marks = {}; // tower id -> { pin, el }: the tower symbols on the map
+let Pin = null; // the OverlayView class placing a page element at a position (initMap)
 let map = null;
 const patches = []; // every patch drawn so far: { decoded, overlay, weak, circle }
-let clickMarker = null;
+let reticle = null; // the Pin marking the latest patch click
 let lastExchange = null; // the latest request/reply record from fetchJSON, for the debug pane
 let debugOpen = false;
-let popup = null; // the one InfoWindow, moved to each new result
+// Phones (narrow windows): the panels become sheets. See applyPhone.
+const PHONE = window.matchMedia("(max-width: 640px)");
+const isPhone = () => PHONE.matches;
+const exchanges = []; // recent exchanges, newest first: { x, at }
+let shownExchange = null; // the one in the debug pane; null follows the latest
+let debugSide = "reply"; // the tab shown: "request" or "reply"
 let inFlight = null; // AbortController of the running request
-let BUILDINGS = []; // from buildings.json, see building.js
+let BUILDINGS = [];
+let buildingsMissing = ""; // why the footprints did not load // from buildings.json, see building.js
 const buildingResults = new Map(); // building id -> { result, reply } once evaluated
 let buildingRun = null; // AbortController of the running batch sequence
 const BATCH = 300; // buildings per request (nlos-plan.md 7.4: a batch of 400 with NLOS ran close to the 120 s deadline)
-let mode = "patch"; // "patch" or "buildings": which controls, overlays and key show
+let tool = "patch"; // the dock's tool: what a left click on the map does ("patch", "link" or "buildings")
+let mode = "patch"; // "patch" or "buildings": which overlays and key show (the link tool keeps the last one)
+let colorBy = "coverage"; // buildings: fill by "coverage" or by the 3rd strongest cell ("signal")
+let selectedBuilding = null; // the footprint whose figures are in the reading card, outlined
 let selectBy = "radius"; // buildings mode: "radius" around the ticked towers, or a "window" drawn on the map
 let windowRect = null; // the google.maps.Rectangle showing the drawn window
 let windowBounds = null; // the window as { south, west, north, east }, once drawn
@@ -95,15 +99,54 @@ function options() {
     enableNLOS: $("enableNLOS").checked,
     rxClearance: Number($("rxClearance").value),
     buildingRadius: Number($("buildingRadius").value),
-    buildingSelect: $("buildingSelect").value,
-    colorBy: $("colorBy").value,
+    buildingSelect: selectBy,
+    colorBy,
   };
 }
 
+// show writes a message: "status" (work in progress) and "error" (and
+// "buildingError") go to the toast above the dock, any other id to that
+// element of the panel. An empty text clears it; a status never clears an
+// error, and the reverse.
 function show(id, text) {
-  const el = $(id);
-  el.textContent = text || "";
-  el.hidden = !text;
+  if (id === "status") return text ? toast("status", esc(text), { spin: true }) : toast("status", "");
+  if (id === "error" || id === "buildingError") return text ? toast("error", `<b>${esc(sentence(text))}</b>`) : toast("error", "");
+  const node = $(id);
+  node.textContent = text || "";
+  node.hidden = !text;
+}
+
+// sentence starts a message with a capital and ends it with a full stop.
+function sentence(t) {
+  t = String(t).trim();
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+  return /[.!?…)]$/.test(t) ? t : `${t}.`;
+}
+
+function esc(t) {
+  return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+}
+
+// toast shows one line above the dock: a status (with a spinner), an
+// error (stays until the next action or a click on it) or a note (gone
+// after ms). Clearing a kind only clears the toast if it shows that kind.
+let toastKind = "";
+let toastTimer = 0;
+function toast(kind, html, { spin = false, ms = 0 } = {}) {
+  const t = $("toast");
+  if (!html) {
+    if (toastKind === kind) {
+      t.hidden = true;
+      toastKind = "";
+    }
+    return;
+  }
+  clearTimeout(toastTimer);
+  toastKind = kind;
+  t.className = "glass" + (kind === "error" ? " err" : "");
+  t.innerHTML = (spin ? '<svg class="spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F5A524" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/></svg>' : "") + `<span>${html}</span>`;
+  t.hidden = false;
+  if (ms) toastTimer = setTimeout(() => toast(kind, ""), ms);
 }
 
 // checkFlags refuses a request with neither path type selected (the
@@ -116,39 +159,132 @@ function checkFlags(opts, errorId) {
 
 // --- towers ---
 
+// The tower picker: a summary button ("4 of 34 on") opening a filterable
+// list with a checkbox per tower, grouped On and Off when it opens (ticking
+// while it is open does not move rows under the pointer). Towers that are
+// off stay on the map, dimmed, and are left out of every request.
+
+function fanSVG(radios, on, size = 16) {
+  const c = size / 2, r = size / 2 - 1;
+  const d = radios.map((rd) => wedge(c, r, rd.azimuth_deg ?? 0)).join(" ");
+  const [fill, stroke] = on ? ["rgba(245,165,36,.35)", "#F5A524"] : ["rgba(163,171,181,.15)", "#7D8590"];
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="0.8"></path></svg>`;
+}
+
+// wedge is the SVG path of a 60 degree sector at an azimuth (clockwise
+// from north) around c,c with radius r.
+function wedge(c, r, az) {
+  const a0 = ((az - 30 - 90) * Math.PI) / 180, a1 = ((az + 30 - 90) * Math.PI) / 180;
+  return `M${c} ${c} L${(c + r * Math.cos(a0)).toFixed(1)} ${(c + r * Math.sin(a0)).toFixed(1)} A${r} ${r} 0 0 1 ${(c + r * Math.cos(a1)).toFixed(1)} ${(c + r * Math.sin(a1)).toFixed(1)} Z`;
+}
+
+function renderTowerSummary() {
+  const on = TOWERS.filter((t) => enabled.has(t.id));
+  $("tp-sum").innerHTML = `<span class="mono">${on.length}</span> of <span class="mono">${TOWERS.length}</span> on`;
+  const radios = on.reduce((n, t) => n + t.radios.length, 0);
+  $("tp-radios").textContent = `${radios} radio${radios === 1 ? "" : "s"}`;
+}
+
+let pickerGroups = new Set(); // the towers that were on when the picker opened
+
 function renderTowerList() {
-  const box = $("towers");
-  box.replaceChildren();
-  const radios = TOWERS.reduce((n, t) => n + t.radios.length, 0);
-  $("towerCount").textContent = `(${TOWERS.length} towers, ${radios} radios from towers.json)`;
-  for (const t of TOWERS) {
-    const label = document.createElement("label");
-    label.className = "row";
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.checked = enabled.has(t.id);
-    cb.addEventListener("change", () => {
-      if (cb.checked) enabled.add(t.id);
-      else enabled.delete(t.id);
-      styleMarker(t.id);
-    });
-    const span = document.createElement("span");
-    span.append(`${t.name} `);
-    const small = document.createElement("small");
-    small.textContent = `(${t.radios.length} radios)`;
-    span.append(small);
-    label.append(cb, span);
-    box.append(label);
+  const q = $("tp-filter").value.trim().toLowerCase();
+  const match = TOWERS.filter((t) => !q || t.name.toLowerCase().includes(q));
+  const ul = $("tp-list");
+  ul.replaceChildren();
+  const groups = [["On", match.filter((t) => pickerGroups.has(t.id))], ["Off", match.filter((t) => !pickerGroups.has(t.id))]];
+  for (const [title, rows] of groups) {
+    if (!rows.length) continue;
+    ul.append(el("li", { className: "tp-grp", textContent: `${title} · ${rows.length}` }));
+    for (const t of rows) {
+      const on = enabled.has(t.id);
+      const li = el("li");
+      li.innerHTML = `<label class="tp-row${on ? "" : " off"}"><input class="tp-ck" type="checkbox"${on ? " checked" : ""}>${fanSVG(t.radios, on)}<span class="nm"></span><small>${t.radios.length} radio${t.radios.length === 1 ? "" : "s"}</small></label>`;
+      li.querySelector(".nm").textContent = t.name;
+      li.querySelector(".nm").title = t.name;
+      const ck = li.querySelector("input");
+      ck.addEventListener("change", () => {
+        setTowerOn(t.id, ck.checked);
+        li.querySelector(".tp-row").classList.toggle("off", !ck.checked);
+        li.querySelector("svg").outerHTML = fanSVG(t.radios, ck.checked);
+      });
+      ul.append(li);
+    }
   }
+  if (!match.length) ul.replaceChildren(el("li", { className: "tp-empty", textContent: `No tower matches “${q}”.` }));
+}
+
+function setTowerOn(id, on) {
+  if (on) enabled.add(id);
+  else enabled.delete(id);
+  styleMarker(id);
+  renderTowerSummary();
+  buildingPreview();
+}
+
+// openPicker opens or closes the list. It is placed under the button with
+// position: fixed, so the setup panel's scrolling does not clip it.
+function openPicker(open) {
+  const pop = $("tp-pop");
+  if (open === !pop.hidden) return;
+  $("tp-trig").setAttribute("aria-expanded", String(open));
+  if (!open) {
+    pop.hidden = true;
+    return;
+  }
+  pickerGroups = new Set(enabled);
+  $("tp-filter").value = "";
+  renderTowerList();
+  const r = $("tp-trig").getBoundingClientRect();
+  pop.style.left = `${r.left}px`;
+  pop.style.top = `${r.bottom + 6}px`;
+  pop.style.width = `${r.width}px`;
+  pop.hidden = false;
+  $("tp-filter").focus();
+}
+
+function wirePicker() {
+  $("tp-trig").addEventListener("click", () => openPicker($("tp-pop").hidden));
+  $("tp-filter").addEventListener("input", renderTowerList);
+  $("tp-all").addEventListener("click", () => {
+    for (const t of TOWERS) setTowerOn(t.id, true);
+    renderTowerList();
+  });
+  $("tp-none").addEventListener("click", () => {
+    for (const t of TOWERS) setTowerOn(t.id, false);
+    renderTowerList();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (!$("tp").contains(e.target)) openPicker(false);
+  });
+  $("setup").addEventListener("scroll", () => openPicker(false));
+  window.addEventListener("resize", () => openPicker(false));
+}
+
+// towerSVG is the map's tower symbol: the radios' sector fans with a dark
+// keyline under the edge, and a solid graphite badge with the mast in it,
+// so it reads on satellite imagery (orange soil, roofs) as well as on the
+// street map. Amber when the tower is on, gray when it is off.
+function towerSVG(radios, on, size = 76) {
+  const c = size / 2;
+  const d = radios.map((rd) => wedge(c, c - 3, rd.azimuth_deg ?? 0)).join(" ");
+  const [fan, edge, ring, glyph] = on ? ["rgba(245,165,36,.42)", "#FFB833", "#F5A524", "#FFC261"] : ["rgba(163,171,181,.22)", "#A3ABB5", "#7D8590", "#C9CED5"];
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <path d="${d}" fill="rgba(13,15,18,.22)" stroke="rgba(13,15,18,.85)" stroke-width="4" stroke-linejoin="round"></path>
+    <path d="${d}" fill="${fan}" stroke="${edge}" stroke-width="1.75" stroke-linejoin="round"></path>
+    <circle cx="${c}" cy="${c}" r="14" fill="#15181C" stroke="rgba(13,15,18,.9)" stroke-width="5"></circle>
+    <circle cx="${c}" cy="${c}" r="13" fill="#15181C" stroke="${ring}" stroke-width="2.5"></circle>
+    <g transform="translate(${c - 7} ${c - 8})" fill="none" stroke="${glyph}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 0 L13 16 M7 0 L1 16 M3.5 9.5 H10.5 M5 5 H9"></path></g>
+  </svg>`;
 }
 
 function styleMarker(id) {
-  const m = markers[id];
+  const m = marks[id];
   if (!m) return;
-  const c = enabled.has(id) ? ON : OFF;
-  m.pin.background = c.background;
-  m.pin.borderColor = c.border;
-  m.marker.content.style.opacity = enabled.has(id) ? "1" : "0.6";
+  const t = TOWERS.find((x) => x.id === id);
+  const on = enabled.has(id);
+  m.el.classList.toggle("off", !on);
+  m.el.querySelector("svg").outerHTML = towerSVG(t.radios, on);
 }
 
 // --- map ---
@@ -170,65 +306,152 @@ function loadGoogleMaps(apiKey) {
   });
 }
 
+// The map's own style (it applies because the page uses no Map ID): shops,
+// sights and transit hidden, roads muted, so the towers and the coverage
+// stand out.
+const MAP_STYLE = [
+  { featureType: "poi", stylers: [{ visibility: "off" }] },
+  { featureType: "transit", stylers: [{ visibility: "off" }] },
+  { featureType: "road", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+  { featureType: "road", elementType: "geometry", stylers: [{ saturation: -80 }, { lightness: 15 }] },
+];
+
+// definePin makes the Pin class: an OverlayView that keeps a page element
+// at a position in the map's float pane (above the rasters and shapes).
+// With stopEvents, clicks and drags on the element do not reach the map.
+function definePin(gm) {
+  Pin = class extends gm.OverlayView {
+    constructor(pos, element, { stopEvents = false } = {}) {
+      super();
+      this.pos = pos;
+      this.el = element;
+      if (stopEvents) gm.OverlayView.preventMapHitsAndGesturesFrom(element);
+    }
+    onAdd() {
+      this.getPanes().floatPane.append(this.el);
+    }
+    draw() {
+      const p = this.getProjection().fromLatLngToDivPixel(new gm.LatLng(this.pos.lat, this.pos.lng));
+      if (!p) return;
+      this.el.style.left = `${p.x}px`;
+      this.el.style.top = `${p.y}px`;
+    }
+    onRemove() {
+      this.el.remove();
+    }
+  };
+}
+
+function towerElement(t) {
+  const box = el("div", { className: "box" });
+  box.innerHTML = towerSVG(t.radios, true);
+  box.append(el("span", { className: "name", textContent: t.name }));
+  return el("div", { className: "tower-mark" }, box);
+}
+
+function reticleElement() {
+  const d = el("div", { className: "reticle" });
+  d.innerHTML = '<svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="12" fill="none" stroke="rgba(13,15,18,.6)" stroke-width="5"/><circle cx="24" cy="24" r="12" fill="none" stroke="#fff" stroke-width="2"/><path d="M24 4 V14 M24 34 V44 M4 24 H14 M34 24 H44" stroke="rgba(13,15,18,.6)" stroke-width="5"/><path d="M24 4 V14 M24 34 V44 M4 24 H14 M34 24 H44" stroke="#fff" stroke-width="2.5"/></svg>';
+  return d;
+}
+
 async function initMap() {
   if (!config.googleMapsApiKey) {
     show("error", "no Google Maps API key: put yours in config.local.js (or config.js); see config.js");
     return;
   }
+  window.gm_authFailure = () => show("error", `Google Maps refused the API key: is it allowed for this address (${location.host})?`);
   const gm = await loadGoogleMaps(config.googleMapsApiKey);
-  await Promise.all([gm.importLibrary("maps"), gm.importLibrary("marker")]);
+  await gm.importLibrary("maps");
+  definePin(gm);
   map = new gm.Map($("map"), {
     center: MAP_CENTER,
     zoom: 14,
-    mapId: MAP_ID,
     mapTypeId: "hybrid",
+    styles: MAP_STYLE,
+    disableDefaultUI: true,
+    zoomControl: !isPhone(), // phones pinch
+    zoomControlOptions: { position: gm.ControlPosition.RIGHT_BOTTOM },
     clickableIcons: false,
-    streetViewControl: false,
-    fullscreenControl: false, // the Debug button takes that corner; full screen would hide the panels anyway
+    draggableCursor: "crosshair",
     tilt: 0,
   });
+  const bounds = new gm.LatLngBounds();
   for (const t of TOWERS) {
-    const pin = new gm.marker.PinElement({ glyph: "T", background: ON.background, borderColor: ON.border });
-    const marker = new gm.marker.AdvancedMarkerElement({
-      map,
-      position: { lat: t.lat, lng: t.lon },
-      title: `${t.name} (${t.radios.length} radios)`,
-      content: pin.element,
-    });
-    markers[t.id] = { marker, pin };
+    const element = towerElement(t);
+    const pin = new Pin({ lat: t.lat, lng: t.lon }, element);
+    pin.setMap(map);
+    marks[t.id] = { pin, el: element };
     styleMarker(t.id);
+    bounds.extend({ lat: t.lat, lng: t.lon });
   }
-  // A click on the point card (its Hide button, say) also reaches the
-  // map as a click at that spot, since the card's marker is not a
-  // clickable marker; it is not a request for a patch.
-  const onCard = (ev) => Boolean(ev.domEvent && ev.domEvent.target && ev.domEvent.target.closest && ev.domEvent.target.closest(".point-card"));
+  // Frame the towers between the panels.
+  if (TOWERS.length > 1) map.fitBounds(bounds, isPhone() ? { top: 70, bottom: 120, left: 16, right: 16 } : { top: 90, bottom: 130, left: 400, right: 350 });
   map.addListener("click", (ev) => {
-    if (onCard(ev)) return;
-    if (mode === "patch") evaluate(ev.latLng.lat(), ev.latLng.lng());
+    openPicker(false);
+    const lat = ev.latLng.lat(), lon = ev.latLng.lng();
+    if (tool === "patch") evaluate(lat, lon);
+    else if (tool === "link") evaluatePoint(lat, lon);
   });
   drawExtent();
-  addCreditControl(gm);
-  // A right click anywhere, in either mode, is a point query. The
-  // footprints and the Data layer take the event themselves, so it is
+  // A right click anywhere, with any tool, is a link budget. The
+  // footprints on the Data layer take the event themselves, so it is
   // listened for there too.
-  map.addListener("contextmenu", (ev) => {
-    if (!onCard(ev)) evaluatePoint(ev.latLng.lat(), ev.latLng.lng());
-  });
+  map.addListener("contextmenu", (ev) => evaluatePoint(ev.latLng.lat(), ev.latLng.lng()));
   map.data.addListener("contextmenu", (ev) => evaluatePoint(ev.latLng.lat(), ev.latLng.lng()));
-  // Building footprints live on the Data layer; a click on one is a
-  // building popup, not a patch.
+  // Building footprints live on the Data layer; a click on one shows its
+  // figures, it is not a patch.
   map.data.setStyle(styleBuilding);
   map.data.addListener("click", (ev) => openBuildingPopup(ev.feature));
   setupWindowLayer(gm);
   applyMode();
 }
 
+// setBasemap switches between the satellite imagery and the street map;
+// the automatic palette follows (Rainbow on the imagery, Viridis on the map).
+function setBasemap(id) {
+  if (map) map.setMapTypeId(id);
+  for (const b of document.querySelectorAll("[data-basemap]")) b.setAttribute("aria-checked", String(b.dataset.basemap === id));
+  if (paletteAuto) setPalette(id === "roadmap" ? "viridis" : "rainbow", { auto: true });
+}
+
+// setPalette changes the signal colors and redraws everything in them.
+function setPalette(name, { auto = paletteAuto } = {}) {
+  paletteAuto = auto;
+  setSignalPalette(name);
+  $("signalPalette").value = signalPalette();
+  recolor();
+}
+
 // --- units ---
+
+const ATM_NOTES = {
+  none: "Free space: no gas or rain loss.",
+  dry: "Gases plus drizzle: the rain rate exceeded 95% of rainy time at each tower.",
+  wet: "Gases plus a heavy shower: the rain rate exceeded 5% of rainy time at each tower.",
+};
+
+// setAtmosphere picks the atmosphere the requests ask for.
+function setAtmosphere(mode) {
+  $("atmosphere").value = mode;
+  for (const b of document.querySelectorAll("[data-atm]")) b.setAttribute("aria-checked", String(b.dataset.atm === mode));
+  $("atmNote").textContent = ATM_NOTES[mode] || "";
+}
+
+// resetSettings puts every field, switch and the atmosphere back to the
+// page's defaults; the panel, key and building count follow.
+function resetSettings() {
+  applyUnits();
+  setAtmosphere("none");
+  for (const id of ["enableLOS", "enableNLOS"]) $(id).checked = true;
+  for (const id of [...Object.keys(FIELDS[UNITS]), "enableLOS", "enableNLOS"]) $(id).dispatchEvent(new Event("change", { bubbles: true }));
+  toast("note", "Settings reset to the defaults.", { ms: 2500 });
+}
 
 // applyUnits labels the panel's length fields in the page's units and
 // gives them their defaults, limits and step for those units (units.js).
 function applyUnits() {
-  $("unitsNote").textContent = `(${unitsName(UNITS)})`;
+  $("unitsNote").textContent = unitsName(UNITS);
   for (const span of document.querySelectorAll("[data-unit=length]")) span.textContent = lengthUnit(UNITS);
   for (const [id, f] of Object.entries(FIELDS[UNITS])) {
     const input = $(id);
@@ -240,23 +463,6 @@ function applyUnits() {
 }
 
 // --- credits and About ---
-
-// addCreditControl puts the one-line data credit on the map itself (the
-// ODbL asks for the footprints' credit where the map is shown, and the
-// OpenStreetMap guidelines say a credit hidden behind a click does not
-// count), with the About link to the full credits.
-function addCreditControl(gm) {
-  const div = document.createElement("div");
-  div.className = "credit";
-  div.innerHTML = "Buildings: Microsoft Building Footprints · © OpenStreetMap contributors (ODbL) · Elevation: USGS 3DEP · ";
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "link";
-  btn.textContent = "About";
-  btn.addEventListener("click", openAbout);
-  div.appendChild(btn);
-  map.controls[gm.ControlPosition.LEFT_BOTTOM].push(div); // above the Google logo, clear of Google's attribution text at the bottom right
-}
 
 // openAbout shows the About dialog, with the service's version and dataset
 // from its health reply when it answers.
@@ -350,6 +556,7 @@ function layerLatLng(ev) {
 function armWindow(on) {
   windowArmed = on;
   $("drawWindow").textContent = on ? "Cancel drawing" : "Draw window";
+  $("drawWindow").classList.toggle("primary", on);
   showWindowLayer();
 }
 
@@ -366,7 +573,7 @@ function windowDragTo(at) {
   const gm = window.google.maps;
   windowBounds = normalizeWindow(windowDrag.start, at);
   if (!windowRect) {
-    windowRect = new gm.Rectangle({ map, clickable: false, strokeColor: "#fff", strokeOpacity: 0.9, strokeWeight: 2, fillColor: "#1565c0", fillOpacity: 0.08, zIndex: 50 });
+    windowRect = new gm.Rectangle({ map, clickable: false, strokeColor: "#F5A524", strokeOpacity: 1, strokeWeight: 2, fillColor: "#F5A524", fillOpacity: 0.08, zIndex: 50 });
   }
   windowRect.setBounds(windowBounds);
   windowRect.setMap(map);
@@ -396,50 +603,98 @@ function removeWindow() {
   windowInfo();
 }
 
-// windowInfo writes the window's size and how many buildings it holds.
+// windowInfo is called whenever the window changes.
 function windowInfo() {
   $("removeWindow").disabled = !windowBounds;
-  if (!windowBounds) return show("windowInfo", "");
-  const { width, height } = windowSizeM(windowBounds);
-  const n = selectInWindow(BUILDINGS, windowBounds).length;
-  show("windowInfo", `window ${kmToDistance(width / 1000, UNITS).toFixed(2)} × ${kmToDistance(height / 1000, UNITS).toFixed(2)} ${distanceUnit(UNITS)}: ${n} building${n === 1 ? "" : "s"}`);
+  buildingPreview();
+}
+
+// selectedBuildings is the footprints the run would send: within the
+// radius of the switched-on towers, or inside the drawn window.
+function selectedBuildings() {
+  if (selectBy === "window") return windowBounds ? selectInWindow(BUILDINGS, windowBounds) : [];
+  const towers = TOWERS.filter((t) => enabled.has(t.id));
+  const r = Number($("buildingRadius").value);
+  return towers.length && r > 0 ? selectWithin(BUILDINGS, towers, toMeters(r, UNITS)) : [];
+}
+
+const count = (n) => n.toLocaleString("en-US");
+const plural = (n, word) => `${count(n)} ${word}${n === 1 ? "" : "s"}`;
+
+// buildingPreview says, while no run is going, what Evaluate would send,
+// and puts the number on the button. A finished run's summary stays until
+// the selection changes.
+function buildingPreview() {
+  if (buildingRun) return;
+  setProgress(0, "");
+  if (!BUILDINGS.length) {
+    $("evaluateBuildings").textContent = "Evaluate";
+    return show("buildingStatus", buildingsMissing || "Loading the footprints…");
+  }
+  const n = selectedBuildings().length;
+  $("evaluateBuildings").textContent = n ? `Evaluate ${count(n)}` : "Evaluate";
+  if (selectBy === "window") {
+    if (!windowBounds) return show("buildingStatus", "Press Draw window, then drag on the map (or hold Shift and drag).");
+    const { width, height } = windowSizeM(windowBounds);
+    return show("buildingStatus", `Window ${kmToDistance(width / 1000, UNITS).toFixed(2)} × ${kmToDistance(height / 1000, UNITS).toFixed(2)} ${distanceUnit(UNITS)}: ${plural(n, "building")}`);
+  }
+  const on = TOWERS.filter((t) => enabled.has(t.id)).length;
+  show("buildingStatus", on ? `${plural(n, "building")} within ${$("buildingRadius").value} ${lengthUnit(UNITS)} of ${plural(on, "tower")}` : "No towers are on.");
+}
+
+// setProgress fills the run's bar (0 to 1) and writes the batch count.
+function setProgress(f, batch) {
+  const bar = $("buildingBar");
+  bar.firstElementChild.style.width = `${(f * 100).toFixed(1)}%`;
+  bar.setAttribute("aria-valuenow", f.toFixed(3));
+  $("buildingBatch").textContent = batch;
 }
 
 // applySelection shows the controls of the chosen selection and the drawn
 // window only while the window selection is on; leaving it disarms.
 function applySelection() {
-  selectBy = $("buildingSelect").value;
   const w = windowing();
+  for (const b of document.querySelectorAll("[data-select]")) b.setAttribute("aria-checked", String(b.dataset.select === selectBy));
   $("buildingRadiusField").hidden = selectBy === "window";
-  $("windowHint").hidden = selectBy !== "window";
-  $("windowButtons").hidden = selectBy !== "window";
-  $("windowInfo").hidden = selectBy !== "window" || !windowBounds;
+  $("windowControls").hidden = selectBy !== "window";
   if (!w && windowArmed) armWindow(false);
   if (!w && windowDrag) windowDragEnd(true);
   showWindowLayer();
   if (map && windowRect) windowRect.setMap(w && windowBounds ? map : null);
+  buildingPreview();
 }
 
 // --- modes ---
 
-// setMode switches the page between patches and buildings: the other
-// mode's controls are hidden, its overlays taken off the map (they come
-// back on switching back), the popup closed and the key redrawn.
-function setMode(m) {
-  if (m === mode) return;
-  mode = m;
-  if (popup) popup.close();
+// setTool picks what a left click on the map does. Patch and Buildings
+// also switch the overlays and key to their mode (the other mode's
+// overlays come off the map and come back on switching back); Link budget
+// keeps whatever is shown. The panel shows the controls of the tool.
+function setTool(name) {
+  // A phone shows one sheet: a new tool closes the last tool's.
+  if (isPhone() && name !== tool) {
+    if (name !== "link") hidePoint();
+    closeReading();
+  }
+  tool = name;
+  for (const b of document.querySelectorAll(".tool")) b.setAttribute("aria-pressed", String(b.dataset.tool === name));
+  if (name !== "link") mode = name;
+  if (name !== "buildings" && windowArmed) armWindow(false);
   applyMode();
 }
 
 function applyMode() {
-  for (const node of document.querySelectorAll("[data-mode]")) node.hidden = node.dataset.mode !== mode;
+  document.body.dataset.mode = tool;
+  for (const node of document.querySelectorAll("[data-mode]")) {
+    if (node === document.body) continue;
+    node.hidden = !node.dataset.mode.split(" ").includes(tool);
+  }
   if (map) {
     for (const p of patches) {
       p.overlay.setMap(mode === "patch" ? map : null);
       p.circle.setMap(mode === "patch" ? map : null);
     }
-    if (clickMarker) clickMarker.map = mode === "patch" ? map : null;
+    if (reticle) reticle.setMap(mode === "patch" ? map : null);
     map.data.setMap(mode === "buildings" ? map : null);
   }
   applySelection();
@@ -449,29 +704,28 @@ function applyMode() {
 // --- evaluation ---
 
 async function evaluate(lat, lon) {
-  const gm = window.google.maps;
   const towers = TOWERS.filter((t) => enabled.has(t.id));
   show("error", "");
   if (towers.length === 0) {
-    show("error", "enable at least one tower");
+    show("error", "no towers are on: switch at least one on in Towers");
     return;
   }
   const opts = options();
   if (!checkFlags(opts, "error")) return;
+  if (isPhone()) hidePoint(); // one sheet at a time on a phone
   if (inFlight) inFlight.abort();
   const ctl = new AbortController();
   inFlight = ctl;
 
-  if (!clickMarker) clickMarker = new gm.marker.AdvancedMarkerElement({ map });
-  clickMarker.position = { lat, lng: lon };
-  if (popup) popup.close();
+  if (reticle) reticle.setMap(null);
+  reticle = new Pin({ lat, lng: lon }, reticleElement());
+  reticle.setMap(map);
 
-  show("status", "Evaluating…");
+  show("status", "Evaluating the patch… Esc cancels");
   try {
     const reply = await fetchPatch(API_BASE, buildRequest({ lat, lon, towers, ...opts, units: UNITS }), { signal: ctl.signal, trace });
     if (ctl.signal.aborted) return;
-    renderResult(reply, { lat, lon });
-    openPopup(reply, { lat, lon }, toMeters(opts.radius, UNITS));
+    showReading(reply, { lat, lon }, opts);
     if (reply.raster) {
       const decoded = await decodeRaster(reply.raster);
       // The circle marks the patch the service evaluated: its echoed
@@ -480,7 +734,7 @@ async function evaluate(lat, lon) {
       addPatch(decoded, opts.minSignalDbm, { lat: center.lat, lon: center.lon, radiusM: toMeters(reply.radius ?? opts.radius, UNITS) });
     }
   } catch (e) {
-    if (e.name === "AbortError") return;
+    if (e.name === "AbortError") return toast("note", "Canceled.", { ms: 1500 });
     show("error", e.message);
   } finally {
     if (inFlight === ctl) {
@@ -524,8 +778,8 @@ function addPatch(decoded, weak, { lat, lon, radiusM }) {
     center: { lat, lng: lon },
     radius: radiusM,
     strokeColor: "#ffffff",
-    strokeOpacity: 0.95,
-    strokeWeight: 2,
+    strokeOpacity: 0.9,
+    strokeWeight: 1.5,
     fillOpacity: 0,
     clickable: false, // a click inside the circle is a new patch, as anywhere else
     zIndex: patches.length + 1,
@@ -533,19 +787,27 @@ function addPatch(decoded, weak, { lat, lon, radiusM }) {
   const p = { decoded, overlay: null, weak, circle };
   drawPatch(p, weak);
   patches.push(p);
-  $("clear").disabled = false;
+  updateClear();
 }
 
-// clearRasters removes every drawn raster with its circle, and the click
-// marker.
-function clearRasters() {
+// clearMap is the dock's Clear button: every raster with its circle, the
+// reticle, the link budget and the buildings come off the map.
+function clearMap() {
   for (const p of patches.splice(0)) {
     p.overlay.setMap(null);
     p.circle.setMap(null);
   }
-  if (clickMarker) clickMarker.position = null;
-  if (popup) popup.close();
-  $("clear").disabled = true;
+  if (reticle) reticle.setMap(null);
+  reticle = null;
+  hidePoint();
+  if (map) clearBuildings();
+  closeReading();
+  updateClear();
+}
+
+// updateClear enables the Clear button while anything is drawn.
+function updateClear() {
+  $("clear").disabled = !(patches.length || point || buildingResults.size || mapHasBuildings());
 }
 
 // --- point query (right click) ---
@@ -564,17 +826,21 @@ async function drawExtent() {
     extentMask = new gm.Polygon({
       map,
       paths: maskPaths(feature),
-      strokeColor: "#444",
+      strokeColor: "#0D0F12",
       strokeOpacity: 0.9,
       strokeWeight: 1.5,
-      fillColor: "#000",
-      fillOpacity: 0.35,
+      fillColor: "#0D0F12",
+      fillOpacity: 0.45,
       clickable: false,
       zIndex: 0,
     });
-    $("extent").textContent = `Elevation data: ${extentSummary(feature, UNITS)}; the map is shaded outside it.`;
+    $("extent").textContent = extentSummary(feature, UNITS);
+    $("extent").title = `Elevation data: ${extentSummary(feature, UNITS)}; the map is shaded outside it.`;
+    $("live").className = "led on";
   } catch (e) {
-    $("extent").textContent = `Elevation extent unknown: ${e.message}`;
+    $("extent").textContent = "service not reached";
+    $("live").className = "led off";
+    show("error", `the RF Reveal service at ${API_BASE} did not answer (${e.message}): is it running, and started with -cors-origin ${location.origin}?`);
   }
 }
 
@@ -585,18 +851,20 @@ async function drawExtent() {
 // then draws the lines and the popup. An earlier point is removed first.
 async function evaluatePoint(lat, lon) {
   const towers = TOWERS.filter((t) => enabled.has(t.id));
-  const errorId = mode === "patch" ? "error" : "buildingError";
+  const errorId = "error";
   show(errorId, "");
-  if (towers.length === 0) return show(errorId, "enable at least one tower");
+  if (towers.length === 0) return show(errorId, "no towers are on: switch at least one on in Towers");
   const opts = options();
   if (!checkFlags(opts, errorId)) return;
-  const heights = mode === "patch" ? { aboveGround: opts.aboveGround, aboveSurface: opts.aboveSurface } : { aboveSurface: opts.aboveSurface };
+  // The Buildings tool rates rooftops, so its link budget is at the rooftop
+  // height only; the other tools ask at both heights.
+  const heights = tool !== "buildings" ? { aboveGround: opts.aboveGround, aboveSurface: opts.aboveSurface } : { aboveSurface: opts.aboveSurface };
   if (!(heights.aboveGround > 0) && !(heights.aboveSurface > 0)) return show(errorId, "set a receiver height");
   hidePoint();
   const ctl = new AbortController();
   pointInFlight = ctl;
   const request = buildPointRequest({ lat, lon, towers, ...heights, minSignalDbm: opts.minSignalDbm, atmosphere: opts.atmosphere, enableLOS: opts.enableLOS, enableNLOS: opts.enableNLOS, rxClearance: opts.rxClearance, units: UNITS });
-  show("status", "Evaluating the point…");
+  show("status", "Evaluating the link budget… Esc cancels");
   try {
     const reply = await fetchPoint(API_BASE, request, { signal: ctl.signal, trace });
     if (ctl.signal.aborted) return;
@@ -647,8 +915,10 @@ function recolor() {
   if (point && point.lines) {
     for (const l of point.lines) l.setMap(null);
     point.lines = towerLines(towerRows(point.reply), point.at, point.weak);
+    for (const i of point.card.el.querySelectorAll(".lk-bar i[data-signal]")) i.style.background = rgb(signalColor(Number(i.dataset.signal), { weak: point.weak }));
   }
   restyleBuildings();
+  if (lastReading) showReading(...lastReading);
 }
 
 // drawPoint draws a line from the point to each tower of the reply,
@@ -660,41 +930,154 @@ function recolor() {
 function drawPoint(reply, request, at, weak) {
   const rows = towerRows(reply);
   const lines = towerLines(rows, at, weak);
-  const content = pointContent(reply, request, at, rows, { towersOnly: true });
-  const hide = el("button", { type: "button", className: "hide", title: "Hide this point's card and lines" }, "Hide");
+  const rowEls = new Map(); // tower id -> the card's row, to mark the one whose profile is open
+  const content = linkContent(reply, request, at, rows, weak, rowEls);
+  const hide = el("button", { type: "button", className: "xbtn", title: "Hide this link budget", ariaLabel: "Hide this link budget" });
+  hide.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   hide.addEventListener("click", (ev) => {
     ev.stopPropagation();
     hidePoint();
   });
-  const card = el("div", { className: "popup point-card", title: "Drag to move" }, el("div", { className: "grip" }, el("span", {}, "Point"), hide), content);
+  const grip = el("div", { className: "grip", title: "Drag to move" }, el("h2", { className: "lbl" }, "Link budget · ", el("span", { className: "mono" }, `${at.lat.toFixed(5)} ${minus(at.lon.toFixed(5))}`)), hide);
+  const card = el("div", { className: "point-card" }, grip, content);
   // The wheel scrolls the card, not the map under it.
   card.addEventListener("wheel", (ev) => ev.stopPropagation());
-  // An advanced marker's own element is a box the size of its content
-  // with its bottom center at the position, and it is what the browser
-  // focuses and outlines on a drag. The content is therefore a zero-size
-  // anchor at the point, with the card (and the dot) placed from it in
-  // CSS, so the box never shows as an empty outline beside the card.
+  // The card hangs off a zero-size anchor at the point and keeps its
+  // offset in pixels as the map zooms; dragging its head changes the offset.
   const position = { lat: at.lat, lng: at.lon };
-  const dot = new gm.marker.AdvancedMarkerElement({ map, position, content: el("div", { className: "point-anchor" }, el("div", { className: "point-dot" })), zIndex: 2999 });
-  const marker = new gm.marker.AdvancedMarkerElement({ map, position, content: el("div", { className: "point-anchor" }, card), gmpDraggable: true, zIndex: 3000 });
-  // Dragging moves the marker to another place on the ground, which
-  // would then drift away from the point as the map zooms. The card is
-  // meant to stay a screen distance from the point, so at the end of a
-  // drag the marker goes back to the point and the drag becomes a
-  // change of the card's offset from its anchor, in pixels.
-  const offset = { x: 14, y: 14 };
-  card.style.left = `${offset.x}px`;
-  card.style.top = `${offset.y}px`;
-  marker.addListener("dragend", () => {
-    const d = pixelDelta(position, marker.position);
-    marker.position = position;
-    offset.x += d.x;
-    offset.y += d.y;
+  const anchor = el("div", { className: "point-anchor" }, card);
+  const offset = { x: 16, y: 16 };
+  const place = () => {
     card.style.left = `${Math.round(offset.x)}px`;
     card.style.top = `${Math.round(offset.y)}px`;
+  };
+  place();
+  grip.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.target.closest("button") || isPhone()) return;
+    ev.preventDefault();
+    grip.setPointerCapture(ev.pointerId);
+    let last = { x: ev.clientX, y: ev.clientY };
+    const move = (e) => {
+      offset.x += e.clientX - last.x;
+      offset.y += e.clientY - last.y;
+      last = { x: e.clientX, y: e.clientY };
+      place();
+    };
+    const up = () => {
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
   });
-  point = { card: marker, dot, lines, request, reply, at, weak };
-  $("result").replaceChildren(pointContent(reply, request, at, rows, { towersOnly: false }));
+  const dot = new Pin(position, el("div", { className: "point-anchor" }, el("div", { className: "point-dot" })));
+  dot.setMap(map);
+  if (isPhone()) {
+    // A sheet above the dock instead of a card on the map; it replaces a
+    // patch reading.
+    closeReading();
+    anchor.className = "sheet-wrap";
+    card.style.left = card.style.top = "";
+    document.body.append(anchor);
+    const sheet = { el: anchor, setMap: (m) => m || anchor.remove() };
+    point = { card: sheet, dot, lines, request, reply, at, weak, rowEls };
+    updateClear();
+    return;
+  }
+  const cardPin = new Pin(position, anchor, { stopEvents: true });
+  cardPin.setMap(map);
+  // Open the card toward the side of the point with room for it: above
+  // the point in the lower half of the window, left of it in the right half.
+  requestAnimationFrame(() => {
+    const at = anchor.getBoundingClientRect();
+    const box = card.getBoundingClientRect();
+    if (at.top > window.innerHeight / 2) offset.y = -16 - box.height;
+    if (at.left > window.innerWidth / 2) offset.x = -16 - box.width;
+    place();
+    requestAnimationFrame(keepCardInView);
+  });
+  point = { card: cardPin, dot, lines, request, reply, at, weak, rowEls };
+  updateClear();
+}
+
+// The signal bars of the link budget card run from LINK_LO to LINK_HI dBm,
+// with a white tick at the threshold.
+const LINK_LO = -110;
+const LINK_HI = -40;
+const linkFrac = (v) => Math.min(1, Math.max(0, (v - LINK_LO) / (LINK_HI - LINK_LO)));
+
+// linkContent builds the link budget card's body: the point's ground and
+// surface, the receiver and threshold, then one row per tower, strongest
+// first: the tower and its best radio with the distance and the bearing
+// to the tower, a signal bar in the signal colors (gray below the
+// threshold), the level, the path type and a Profile link. Every radio of
+// every tower is folded under the rows.
+function linkContent(reply, request, at, rows, weak, rowEls) {
+  const box = el("div", { className: "link" });
+  const cell = reply.cell || {};
+  const u = lengthUnit(reply.units || request.units);
+  const du = distanceUnit(reply.units || request.units);
+  const where = [];
+  if (cell.ground != null) where.push(`Ground ${cell.ground} ${u}`);
+  if (cell.surface != null) where.push(`${cell.vegetation ? "tree top" : "surface"} ${cell.surface} ${u}`);
+  where.push(`receiver ${heightText(request)}`);
+  const sub = el("p", { className: "link-sub" }, where.join(" · "), " · threshold ", el("span", { className: "mono" }, minus(reply.min_signal_dbm ?? weak)));
+  box.append(sub);
+  if (reply.message) box.append(el("p", { className: "link-sub warn" }, sentence(reply.message)));
+  const order = rows.slice().sort((a, b) => Boolean(a.skipped) - Boolean(b.skipped) || (b.signal ?? -999) - (a.signal ?? -999));
+  const thrDbm = reply.min_signal_dbm ?? weak;
+  const thrFrac = linkFrac(thrDbm);
+  const tick = `${(thrFrac * 100).toFixed(1)}%`;
+  // The bars' scale above the rows: both ends and the threshold, which sits
+  // over the white tick. An end label too close to the threshold is left out.
+  const scale = el("div", { className: "lk-scale mono", ariaHidden: "true" });
+  const thrLbl = el("span", { className: "thr-lbl" }, minus(thrDbm));
+  thrLbl.style.left = tick;
+  if (thrFrac > 0.2) scale.append(el("span", { className: "lo" }, minus(LINK_LO)));
+  scale.append(thrLbl);
+  if (thrFrac < 0.8) scale.append(el("span", { className: "hi" }, minus(LINK_HI)));
+  box.append(el("div", { className: "lk lk-head" }, el("span", { className: "lk-unit" }, "Signal, dBm · ", el("span", { className: "thr-key" }), " threshold"), scale, el("span"), el("span"), el("span")));
+  for (const row of order) {
+    const r = row.radio;
+    const name = el("span", { className: "lk-name" }, el("span", { className: "nm" }, `${row.tower.name || row.tower.id}${r ? ` · ${shortRadio(r.name || r.id)}` : ""}`), el("small", { className: "mono" }, `${row.distance} ${du} · ${degrees(row.azimuthToTower)}`));
+    name.title = "Distance to the tower, and the bearing from the point to it (clockwise from true north)";
+    const line = el("div", { className: `lk${row.covered ? "" : " below"}` }, name);
+    if (row.skipped || !r || row.signal == null) {
+      const why = row.skipped ? `skipped · ${row.skipped.replace(/_/g, " ")}` : "no path";
+      line.append(el("span", { className: "lk-why" }, why), el("span", { className: "mono lk-dbm" }, "–"), el("span"), el("span"));
+    } else {
+      const fill = el("i");
+      fill.style.width = `${(linkFrac(row.signal) * 100).toFixed(1)}%`;
+      if (row.covered) fill.dataset.signal = row.signal;
+      fill.style.background = row.covered ? rgb(signalColor(row.signal, { weak })) : "#4A525C";
+      const thr = el("span", { className: "thr" });
+      thr.style.left = tick;
+      const bar = el("div", { className: "lk-bar", title: row.covered ? "" : "below the threshold" }, fill, thr);
+      const dbmCell = el("span", { className: "mono lk-dbm", title: candidateTitle(r) }, minus(row.signal));
+      const tag = el("span", { className: `tag ${row.path === "los" ? "los" : "nlos"}` }, (row.path || "").toUpperCase());
+      const prof = el("button", { type: "button", className: "link lk-prof", title: "Draw the path profile from this radio to the point" }, "Profile ▸");
+      prof.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        openProfile(row.tower.id, r);
+      });
+      line.append(bar, dbmCell, tag, prof);
+    }
+    rowEls.set(row.tower.id, line);
+    box.append(line);
+  }
+  const counts = { los: 0, nlos: 0, none: 0 };
+  for (const row of rows) counts[row.signal == null ? "none" : row.path === "los" ? "los" : "nlos"]++;
+  const said = [];
+  if (counts.los) said.push(`${counts.los} line of sight (solid)`);
+  if (counts.nlos) said.push(`${counts.nlos} NLOS (dashed)`);
+  if (counts.none) said.push(`${counts.none} without a path (dotted)`);
+  box.append(el("p", { className: "link-foot" }, `Lines: ${said.join(", ")}. A bar is gray when the signal is below the threshold.`));
+  const every = el("details", { className: "every" }, el("summary", {}, "Every radio"));
+  every.addEventListener("toggle", () => {
+    if (every.open && every.children.length === 1) every.append(pointContent(reply, request, at, rows, { towersOnly: false }).querySelector("table"));
+  });
+  box.append(every);
+  return box;
 }
 
 // pixelDelta is the screen displacement, in pixels at the map's current
@@ -715,10 +1098,11 @@ function hidePoint() {
   if (pointInFlight) pointInFlight.abort();
   closeProfile();
   if (!point) return;
-  point.card.map = null;
-  point.dot.map = null;
+  point.card.setMap(null);
+  point.dot.setMap(null);
   for (const l of point.lines) l.setMap(null);
   point = null;
+  updateClear();
 }
 
 // pointContent builds the point's figures: with towersOnly one row per
@@ -800,17 +1184,20 @@ function openProfile(towerId, radio) {
   const gm = window.google.maps;
   const t = TOWERS.find((x) => x.id === towerId);
   if (t) {
-    profile.halo = new gm.Polyline({ map, path: [{ lat: point.at.lat, lng: point.at.lon }, { lat: t.lat, lng: t.lon }], geodesic: true, strokeColor: "#fff", strokeOpacity: 0.9, strokeWeight: 9, clickable: false, zIndex: 1999 });
+    profile.halo = new gm.Polyline({ map, path: [{ lat: point.at.lat, lng: point.at.lon }, { lat: t.lat, lng: t.lon }], geodesic: true, strokeColor: "#F5A524", strokeOpacity: 0.85, strokeWeight: 9, clickable: false, zIndex: 1999 });
   }
   const drawer = $("profile");
   const wasHidden = drawer.hidden;
   drawer.hidden = false;
-  $("profileTitle").textContent = `${t ? t.name : towerId} / ${radio.name || radio.id} → point`;
-  $("profileCaption").textContent = "";
-  $("profileReadout").textContent = "";
+  $("profileTitle").textContent = `Profile · ${t ? t.name : towerId} ${shortRadio(radio.name || radio.id)} → point`;
+  for (const id of ["profileSignal", "profileFacts", "profileLoss", "profileReadout"]) $(id).textContent = "";
+  $("profileTag").hidden = true;
+  $("profileTightest").hidden = true;
+  for (const [id, row] of point.rowEls) row.classList.toggle("on", id === towerId);
   $("profileChart").replaceChildren();
   profileTools();
-  if (wasHidden) gm.event.trigger(map, "resize");
+  if (wasHidden) setDrawerHeight();
+  requestAnimationFrame(keepCardInView);
   showView();
 }
 
@@ -876,8 +1263,7 @@ function renderProfile() {
   const reply = viewOf(profile.reply, profile.view);
   profile.shown = reply;
   const chart = $("profileChart");
-  $("profileTitle").textContent = profileTitle(reply);
-  $("profileCaption").textContent = profileCaption(reply);
+  profileHead(reply);
   const width = Math.max(200, chart.clientWidth);
   const height = Math.max(80, chart.clientHeight);
   const L = chartLayout(reply, { width, height });
@@ -890,6 +1276,52 @@ function renderProfile() {
   profile.layout = L;
   chart.innerHTML = chartSVG(reply, L);
   profileTools();
+}
+
+// profileHead fills the drawer's header and legend from the reply: the
+// radio, the level, the path type with its excess loss, the length,
+// frequency and k-factor, the tightest clearance and the losses. The full
+// caption (profile.js) is the losses' tooltip.
+function profileHead(reply) {
+  const t = reply.tower || {};
+  const u = unitLabel(reply);
+  const du = distanceLabel(reply);
+  const l = reply.link || {};
+  $("profileTitle").textContent = `Profile · ${t.name || t.id} ${shortRadio(t.radio_name || t.radio)} → point`;
+  const sig = $("profileSignal");
+  sig.textContent = l.signal_dbm != null ? `${minus(l.signal_dbm)} dBm` : "–";
+  sig.classList.toggle("dim", !l.covered);
+  sig.title = l.covered ? "" : "below the threshold";
+  const tag = $("profileTag");
+  tag.hidden = false;
+  if (reply.skipped) {
+    tag.className = "tag none";
+    tag.textContent = `SKIPPED · ${reply.skipped.replace(/_/g, " ")}`;
+  } else if (!l.path) {
+    tag.className = "tag none";
+    tag.textContent = "NO PATH";
+  } else if (l.path === "los") {
+    tag.className = "tag los";
+    tag.textContent = "LOS";
+  } else {
+    tag.className = "tag nlos";
+    tag.textContent = l.excess_loss_db != null ? `NLOS · ${l.excess_loss_db} dB excess loss` : "NLOS";
+  }
+  const k = reply.k_factor === 1.3333 ? "4/3" : reply.k_factor;
+  const rx = reply.rx ? ` · receiver ${reply.rx.height} ${u} ${reply.rx.rx_height === "above_surface" ? "above the surface" : "above ground"}` : "";
+  $("profileFacts").textContent = reply.distance != null ? `${fmtDistance(reply, reply.distance, 2)} ${du} · ${reply.frequency_mhz} MHz · k ${k}${rx}` : "";
+  const tight = $("profileTightest");
+  tight.hidden = !reply.tightest;
+  if (reply.tightest) {
+    tight.lastChild.textContent = `Tightest: ${reply.tightest.fresnel} F1 at ${fmtDistance(reply, reply.tightest.distance)} ${du} (${reply.fresnel_clearance || 0.6} needed)`;
+  }
+  const loss = [];
+  if (l.free_space_dbm != null) loss.push(`free space ${minus(l.free_space_dbm)} dBm`);
+  if (l.diffraction_db) loss.push(`diffraction ${l.diffraction_db} dB`);
+  if (l.vegetation_db) loss.push(`trees ${l.vegetation_db} dB`);
+  if (reply.nlos_skipped) loss.push("line of sight only at this frequency");
+  $("profileLoss").textContent = loss.join(" · ");
+  $("profileLoss").title = profileCaption(reply);
 }
 
 // profileTools shows the range on view and enables the toolbar's buttons
@@ -931,12 +1363,66 @@ function closeProfile() {
   profileInFlight = null;
   profileWanted = false;
   if (profile && profile.halo) profile.halo.setMap(null);
+  if (point) for (const row of point.rowEls.values()) row.classList.remove("on");
   profile = null;
   const drawer = $("profile");
   if (!drawer.hidden) {
     drawer.hidden = true;
-    if (map) window.google.maps.event.trigger(map, "resize");
+    setDrawerHeight();
   }
+}
+
+// applyPhone moves the basemap switch, the Debug button and the key into
+// the setup sheet on a phone, and back into place on a wider window.
+const homes = new Map(); // element -> [parent, next sibling] on a wide window
+function applyPhone() {
+  const phone = isPhone();
+  document.body.classList.toggle("phone", phone);
+  if (map) map.setOptions({ zoomControl: !phone });
+  const moving = [$("basemapSeg"), $("debugToggle"), $("key")];
+  for (const e of moving) if (!homes.has(e)) homes.set(e, [e.parentNode, e.nextSibling]);
+  if (phone) {
+    $("phoneViewRow").append($("basemapSeg"), $("debugToggle"));
+    $("phoneView").append($("key"));
+  } else {
+    for (const e of moving.slice().reverse()) {
+      const [parent, next] = homes.get(e);
+      parent.insertBefore(e, next);
+    }
+    setSetupOpen(false);
+  }
+}
+
+// setSetupOpen shows or hides the setup sheet (phones).
+function setSetupOpen(open) {
+  document.body.classList.toggle("setup-open", open);
+  $("setupToggle").setAttribute("aria-expanded", String(open));
+}
+
+// keepCardInView pans the map, if needed, so the link budget card is clear
+// of the drawer and dock below it and of the panels at the sides.
+function keepCardInView() {
+  if (!point || !map || isPhone()) return;
+  const r = point.card.el.querySelector(".point-card").getBoundingClientRect();
+  const drawer = $("profile").hidden ? 0 : $("profile").getBoundingClientRect().height;
+  const bottom = window.innerHeight - drawer - 96; // above the dock
+  const top = 68; // below the brand bar
+  let dy = 0;
+  if (r.bottom > bottom) dy = Math.min(r.bottom - bottom, r.top - top);
+  const left = Math.max($("key").getBoundingClientRect().right, $("debug").hidden ? 0 : $("debug").getBoundingClientRect().right) + 12;
+  const right = $("setup").getBoundingClientRect().left - 12;
+  let dx = 0;
+  if (r.left < left) dx = r.left - left;
+  else if (r.right > right) dx = Math.min(r.right - right, r.left - left);
+  if (dx || dy) map.panBy(dx, dy);
+}
+
+// setDrawerHeight tells the floating panels how tall the profile drawer
+// is, so the key, the dock and the toast sit above it.
+function setDrawerHeight() {
+  const drawer = $("profile");
+  const h = drawer.hidden ? 0 : drawer.getBoundingClientRect().height;
+  document.documentElement.style.setProperty("--drawer-h", `${Math.round(h)}px`);
 }
 
 // wireProfile connects the drawer's controls: the toolbar (pan, zoom,
@@ -952,13 +1438,18 @@ function wireProfile() {
   $("profilePanLeft").addEventListener("click", () => profileMove((r, d) => panRange(r, d, -(r[1] - r[0]) / 4)));
   $("profilePanRight").addEventListener("click", () => profileMove((r, d) => panRange(r, d, (r[1] - r[0]) / 4)));
   $("profileFull").addEventListener("click", profileFull);
-  chart.addEventListener("mousemove", (ev) => {
+  // The readout follows the mouse, or a finger on the chart; it stays
+  // after the finger lifts.
+  const showReadout = (ev) => {
     if (!profile || !profile.reply || !profile.layout || chart.classList.contains("dragging")) return;
-    const i = binAt(profile.reply, profile.layout, ev.offsetX);
+    const x = ev.clientX - chart.getBoundingClientRect().left;
+    const i = binAt(profile.reply, profile.layout, x);
     $("profileReadout").textContent = i < 0 ? "" : readout(profile.reply, i);
-  });
-  chart.addEventListener("mouseleave", () => {
-    $("profileReadout").textContent = "";
+  };
+  chart.addEventListener("pointermove", showReadout);
+  chart.addEventListener("pointerdown", (ev) => ev.pointerType !== "mouse" && showReadout(ev));
+  chart.addEventListener("pointerleave", (ev) => {
+    if (ev.pointerType === "mouse") $("profileReadout").textContent = "";
   });
   chart.addEventListener("wheel", (ev) => {
     if (!profile || !profile.layout) return;
@@ -1002,12 +1493,13 @@ function wireProfile() {
     const startH = drawer.getBoundingClientRect().height;
     const move = (e) => {
       drawer.style.height = `${Math.round(startH + (startY - e.clientY))}px`;
+      setDrawerHeight();
       renderProfile();
     };
     const up = () => {
       document.removeEventListener("pointermove", move);
       document.removeEventListener("pointerup", up);
-      if (map) window.google.maps.event.trigger(map, "resize");
+      setDrawerHeight();
       renderProfile();
     };
     document.addEventListener("pointermove", move);
@@ -1047,27 +1539,65 @@ function radioLabel(r) {
   return `${r.tower_name || r.tower} / ${r.radio_name || r.radio}`;
 }
 
-// renderResult fills the panel's result section.
-function renderResult(reply, point) {
-  const box = $("result");
-  box.replaceChildren(resultContent(reply, point));
+// --- the reading card ---
+
+let lastReading = null; // [reply, point, opts] of the patch on show, redrawn on a palette change
+
+const minus = (v) => String(v).replace("-", "−");
+
+function shortRadio(name) {
+  return String(name || "").replace(/ sector$/, "");
 }
 
-// openPopup shows the same result in a popup anchored to the northern
-// edge of the patch (radiusM north of the clicked point), so its body
-// sits above the raster instead of hiding it; the click marker still
-// marks the point. There is one popup; a new result moves it and
-// replaces its content.
-function openPopup(reply, point, radiusM = 0) {
-  const gm = window.google.maps;
-  if (!popup) {
-    popup = new gm.InfoWindow({ disableAutoPan: false });
+// showReading fills the reading card with a patch: the best coverage and
+// the strongest signal as headline figures, a meter on the signal scale,
+// which path types reached it, and the full reply under Details.
+function showReading(reply, pt, opts) {
+  lastReading = [reply, pt, opts];
+  const s = reply.summary || {};
+  const best = s.coverage?.nlos || s.coverage?.los;
+  const strong = s.strongest?.nlos || s.strongest?.los;
+  const los = s.coverage?.los;
+  const radius = reply.radius ?? opts.radius;
+  $("r-title").textContent = `Patch · r ${radius} ${lengthUnit(reply.units || UNITS)}`;
+  $("r-cov").innerHTML = `${best ? best.coverage_pct : 0}<small>%</small>`;
+  $("r-cov-by").textContent = best ? `covered · ${best.tower_name || best.tower} ${shortRadio(best.radio_name || best.radio)}` : "no radio reaches it";
+  $("r-sig").innerHTML = strong?.signal_dbm != null ? `${minus(strong.signal_dbm)}<small> dBm</small>` : "–";
+  $("r-sig-by").textContent = strong ? `strongest · ${strong.tower_name || strong.tower}` : "strongest";
+  const w = reply.min_signal_dbm ?? opts.minSignalDbm;
+  $("r-bar").style.background = rampCSS();
+  $("r-weak").textContent = minus(w);
+  const f = strong?.signal_dbm != null ? Math.min(1, Math.max(0, (strong.signal_dbm - w) / (STRONG - w))) : 0;
+  $("r-tick").style.left = `${f * 100}%`;
+  $("r-tick").hidden = strong?.signal_dbm == null;
+  const paths = $("r-paths");
+  paths.replaceChildren();
+  if (reply.enable_los) {
+    if (los) paths.append(el("span", { className: "tag los" }, "LOS"), el("span", {}, `best ${los.coverage_pct}% · ${los.tower_name || los.tower} ${shortRadio(los.radio_name || los.radio)}`));
+    else paths.append(el("span", { className: "tag none" }, "NO LOS"));
   }
-  const content = resultContent(reply, point, { bestOnly: true });
-  content.className = "popup";
-  popup.setContent(content);
-  popup.setPosition({ lat: point.lat + radiusM / 111320, lng: point.lon });
-  popup.open({ map, shouldFocus: false });
+  if (reply.enable_nlos && best && (!los || best.coverage_pct > los.coverage_pct)) paths.append(el("span", { className: "tag nlos" }, "NLOS"), el("span", {}, "hatched on the map"));
+  $("r-meta").textContent = `${pt.lat.toFixed(5)}, ${pt.lon.toFixed(5)} · ${reply.cells} cells${reply.cells_vegetation ? `, ${reply.cells_vegetation} under trees` : ""}`;
+  $("r-summary").hidden = false;
+  $("result").replaceChildren(resultContent(reply, pt));
+  $("r-details").open = false;
+  $("reading").hidden = false;
+}
+
+// showDetails shows a result without headline figures (a link budget, a
+// building): the title and the full figures, open.
+function showDetails(title, content) {
+  lastReading = null;
+  $("r-title").textContent = title;
+  $("r-summary").hidden = true;
+  $("result").replaceChildren(content);
+  $("r-details").open = true;
+  $("reading").hidden = false;
+}
+
+function closeReading() {
+  lastReading = null;
+  $("reading").hidden = true;
 }
 
 // atmosphereText describes the atmosphere the reply was computed for and
@@ -1215,9 +1745,16 @@ function resultContent(reply, point, { bestOnly = false } = {}) {
   return box;
 }
 
-// renderLegend draws the one key for the current mode: the signal palette
-// for patches, and for buildings either the coverage ramp or the signal
-// palette, depending on the coloring.
+// rampCSS is the signal palette as a CSS gradient, weak to strong.
+function rampCSS() {
+  const stops = [];
+  for (let i = 0; i <= 10; i++) stops.push(`rgb(${strengthColor(i / 10).join(",")})`);
+  return `linear-gradient(90deg, ${stops.join(", ")})`;
+}
+
+// renderLegend draws the one key for the current mode: the signal ramp
+// from the threshold to -45 dBm for patches (with the NLOS hatching), and
+// for buildings either the coverage ramp or the signal ramp.
 function renderLegend() {
   const box = $("legend");
   box.replaceChildren();
@@ -1226,37 +1763,44 @@ function renderLegend() {
     if (cls) i.className = cls;
     if (color) i.style.background = `rgb(${color.join(",")})`;
     box.append(el("span", { className: "swatch" }, i, label));
+    return i;
   };
   const weak = Number($("minSignalDbm").value);
-  const signalStops = () => {
-    const stops = [-45, -60, -75, -90, weak].filter((v, i, a) => v >= weak && a.indexOf(v) === i);
-    for (const dbm of stops) sw(signalColor(dbm, { weak }), `${dbm} dBm`);
+  const signalRamp = () => {
+    $("ramp").style.background = rampCSS();
+    const ticks = [weak, Math.round(weak + (STRONG - weak) / 3), Math.round(weak + (2 * (STRONG - weak)) / 3), STRONG];
+    $("ticks").replaceChildren(...ticks.map((t) => el("span", {}, minus(t))));
   };
+  $("palette-note").textContent = paletteAuto ? "Auto: Rainbow on satellite, Viridis on the map" : "";
+  $("signalPalette").disabled = false;
   if (mode === "patch") {
-    $("legendTitle").textContent = "Signal";
-    signalStops();
+    $("legendTitle").textContent = "Signal dBm";
+    signalRamp();
     if ($("enableNLOS").checked) {
       // The hatching as the raster draws it: a mid-scale color with every
       // fourth diagonal darkened (patch.js rasterToRGBA).
-      sw(null, "hatched: non-line-of-sight path (diffraction, vegetation)", "nlos");
-      const c = signalColor((-45 + weak) / 2, { weak });
+      const c = signalColor((STRONG + weak) / 2, { weak });
       const d = c.map((v) => (v * 0.45) | 0);
-      box.lastChild.querySelector("i").style.background = `repeating-linear-gradient(45deg, rgb(${d.join(",")}) 0 1px, rgb(${c.join(",")}) 1px 4px)`;
+      sw(null, "hatched: non-line-of-sight path").style.background = `repeating-linear-gradient(45deg, rgb(${d.join(",")}) 0 1px, rgb(${c.join(",")}) 1px 4px)`;
     }
-    sw(null, "no path / below threshold / water / trees", "nodata");
+    sw(null, "clear: no path, below threshold, water or trees", "nodata");
     return;
   }
-  if (options().colorBy === "coverage") {
-    $("legendTitle").textContent = `Building coverage (cells at or above ${weak} dBm)`;
-    for (const pct of [100, 75, 50, 25, 5]) sw(coverageColor(pct), `${pct}%`);
-    sw(coverageColor(0), "0%");
+  if (colorBy === "coverage") {
+    $("legendTitle").textContent = "Roof coverage";
+    $("legendTitle").title = `Share of the roof's cells at or above ${minus(weak)} dBm`;
+    const stops = [0, 5, 25, 50, 75, 100];
+    $("ramp").style.background = `linear-gradient(90deg, ${stops.map((p) => `rgb(${coverageColor(p).join(",")}) ${p}%`).join(", ")})`;
+    $("ticks").replaceChildren(...["0%", "25%", "50%", "75%", "100%"].map((t) => el("span", {}, t)));
   } else {
-    $("legendTitle").textContent = "Building 3rd strongest cell";
-    signalStops();
+    $("legendTitle").textContent = "Roof dBm";
+    $("legendTitle").title = "The 3rd strongest cell of each roof";
+    signalRamp();
     sw(coverageColor(0), "fewer than 3 cells covered");
   }
-  sw(null, "waiting", "pending");
-  sw(null, "skipped by the service", "skipped");
+  if (colorBy === "coverage") sw(coverageColor(0), "0%: no roof cell covered");
+  sw(null, "queued: waiting for the service", "pending");
+  sw(null, "skipped by the service (hosts an AP, or no data)", "skipped");
 }
 
 // --- buildings ---
@@ -1267,7 +1811,7 @@ function renderLegend() {
 function styleBuilding(feature) {
   const entry = buildingResults.get(feature.getProperty("id"));
   if (!entry) {
-    return { strokeColor: "#1565c0", strokeWeight: 1, fillOpacity: 0, clickable: true };
+    return { strokeColor: "#F5A524", strokeWeight: 1, fillOpacity: 0, clickable: true };
   }
   const { minSignalDbm, colorBy } = options();
   const [r, g, b] = buildingColor(entry.result, { by: colorBy, weak: minSignalDbm });
@@ -1281,8 +1825,9 @@ function restyleBuildings() {
 
 function buildingButtons(running) {
   $("evaluateBuildings").disabled = running || BUILDINGS.length === 0;
+  $("runbar").classList.toggle("running", running);
   $("stopBuildings").disabled = !running;
-  $("clearBuildings").disabled = running || buildingResults.size === 0 && !mapHasBuildings();
+  updateClear();
 }
 
 function mapHasBuildings() {
@@ -1299,14 +1844,15 @@ async function evaluateBuildings() {
   const towers = TOWERS.filter((t) => enabled.has(t.id));
   const opts = options();
   show("buildingError", "");
-  if (towers.length === 0) return show("buildingError", "enable at least one tower");
+  if (towers.length === 0) return show("buildingError", "no towers are on: switch at least one on in Towers");
   if (!(opts.aboveSurface > 0)) return show("buildingError", "set the receiver height above the rooftop: buildings are evaluated at that height");
   const byWindow = opts.buildingSelect === "window";
   if (!byWindow && !(opts.buildingRadius > 0)) return show("buildingError", "the radius must be positive");
   if (byWindow && !windowBounds) return show("buildingError", "draw a window first: press Draw window (or hold Shift) and drag on the map");
+  closeReading();
   if (!checkFlags(opts, "buildingError")) return;
   const selected = byWindow ? selectInWindow(BUILDINGS, windowBounds) : selectWithin(BUILDINGS, towers, toMeters(opts.buildingRadius, UNITS));
-  if (selected.length === 0) return show("buildingError", byWindow ? "no buildings in the window" : `no buildings within ${opts.buildingRadius} ${lengthUnit(UNITS)} of the ticked towers`);
+  if (selected.length === 0) return show("buildingError", byWindow ? "no buildings in the window" : `no buildings within ${opts.buildingRadius} ${lengthUnit(UNITS)} of the switched-on towers`);
   clearBuildings();
   const ctl = new AbortController();
   buildingRun = ctl;
@@ -1317,9 +1863,14 @@ async function evaluateBuildings() {
   let covered = 0;
   let skipped = 0;
   const started = performance.now();
+  const total = selected.length;
+  const progress = (k) => {
+    setProgress(drawn / total, k < groups.length ? `batch ${k + 1} of ${groups.length}` : "");
+    show("buildingStatus", `${count(drawn)} / ${count(total)} buildings`);
+  };
   try {
     for (let k = 0; k < groups.length; k++) {
-      show("buildingStatus", `batch ${k + 1} of ${groups.length}: ${groups[k].length} buildings, ${drawn} drawn…`);
+      progress(k);
       const req = buildBuildingRequest({ buildings: groups[k], towers, aboveSurface: opts.aboveSurface, minSignalDbm: opts.minSignalDbm, atmosphere: opts.atmosphere, enableLOS: opts.enableLOS, enableNLOS: opts.enableNLOS, rxClearance: opts.rxClearance, units: UNITS });
       const reply = await fetchBuildings(API_BASE, req, { signal: ctl.signal, trace });
       if (ctl.signal.aborted) return;
@@ -1333,14 +1884,17 @@ async function evaluateBuildings() {
       }
     }
     const secs = ((performance.now() - started) / 1000).toFixed(1);
-    show("buildingStatus", `${drawn} buildings in ${secs} s: ${covered} with coverage, ${drawn - covered - skipped} without, ${skipped} skipped. Click a building for its figures.`);
+    setProgress(1, `${secs} s`);
+    show("buildingStatus", `${count(drawn)} buildings: ${count(covered)} covered, ${count(drawn - covered - skipped)} not, ${count(skipped)} skipped`);
+    toast("note", "Click a building for its figures.", { ms: 4000 });
   } catch (e) {
     if (e.name === "AbortError") {
-      show("buildingStatus", `stopped after ${drawn} of ${selected.length} buildings`);
+      show("buildingStatus", `Stopped at ${count(drawn)} / ${count(total)} buildings`);
+      $("buildingBatch").textContent = "";
       return;
     }
     show("buildingError", e.message);
-    show("buildingStatus", drawn ? `${drawn} of ${selected.length} buildings drawn before the error` : "");
+    show("buildingStatus", `${count(drawn)} / ${count(total)} buildings before the error`);
   } finally {
     if (buildingRun === ctl) {
       buildingRun = null;
@@ -1356,31 +1910,63 @@ function stopBuildings() {
 // clearBuildings removes every footprint and result from the map.
 function clearBuildings() {
   if (buildingRun) buildingRun.abort();
+  buildingRun = null;
   map.data.forEach((f) => map.data.remove(f));
   buildingResults.clear();
-  if (popup) popup.close();
-  show("buildingStatus", "");
+  selectedBuilding = null;
   buildingButtons(false);
+  buildingPreview();
 }
 
-// openBuildingPopup shows a building's figures in a popup anchored to the
-// northern edge of the footprint (its northernmost vertex, above the
-// centroid), so the body sits above the building rather than over it,
-// and in the result panel.
+// openBuildingPopup shows a building's figures in the reading card and
+// outlines it on the map.
 function openBuildingPopup(feature) {
-  const gm = window.google.maps;
   const id = feature.getProperty("id");
   const building = BUILDINGS.find((b) => b.id === id);
-  const entry = buildingResults.get(id);
   if (!building) return;
-  const content = buildingContent(building, entry, { bestOnly: true });
-  content.className = "popup";
-  $("result").replaceChildren(buildingContent(building, entry));
-  if (!popup) popup = new gm.InfoWindow({ disableAutoPan: false });
-  popup.setContent(content);
-  const top = Math.max(...building.rings[0].map((v) => v[1]));
-  popup.setPosition({ lat: top, lng: building.centroid.lon });
-  popup.open({ map, shouldFocus: false });
+  if (selectedBuilding) map.data.revertStyle(selectedBuilding);
+  selectedBuilding = feature;
+  map.data.overrideStyle(feature, { strokeColor: "#FFFFFF", strokeWeight: 3, zIndex: 10 });
+  showBuildingReading(building, buildingResults.get(id));
+}
+
+// showBuildingReading fills the reading card with a building: the share
+// of its roof cells at or above the threshold and the 3rd strongest cell
+// as headline figures, the meter, the best radio, and the full figures
+// under Details. A building the service skipped, or not evaluated yet,
+// shows its details only.
+function showBuildingReading(b, entry) {
+  const content = buildingContent(b, entry);
+  content.className = "result";
+  const title = `Building · ${b.name || b.id}`;
+  if (!entry || entry.result.skipped) {
+    showDetails(title, content);
+    return;
+  }
+  const { result: r, reply } = entry;
+  const c = r.combined || {};
+  const w = reply.min_signal_dbm;
+  lastReading = null;
+  $("r-title").textContent = title;
+  $("r-cov").innerHTML = `${c.coverage_pct}<small>%</small>`;
+  $("r-cov-by").textContent = `of roof cells ≥ ${minus(w)} dBm`;
+  $("r-sig").innerHTML = c.signal_dbm != null ? `${minus(c.signal_dbm)}<small> dBm</small>` : "–";
+  $("r-sig-by").textContent = `${rankLabel(reply.signal_rank)} strongest cell`;
+  $("r-bar").style.background = rampCSS();
+  $("r-weak").textContent = minus(w);
+  const f = c.signal_dbm != null ? Math.min(1, Math.max(0, (c.signal_dbm - w) / (STRONG - w))) : 0;
+  $("r-tick").style.left = `${f * 100}%`;
+  $("r-tick").hidden = c.signal_dbm == null;
+  const paths = $("r-paths");
+  paths.replaceChildren();
+  if (r.best) paths.append(el("span", {}, "Best: ", el("b", {}, `${r.best.tower_name || r.best.tower} · ${shortRadio(r.best.radio_name || r.best.radio)}`), " ", el("span", { className: "mono" }, `${r.best.coverage_pct}% · ${minus(r.best.signal_dbm ?? "–")}`)));
+  else paths.append(el("span", { className: "tag none" }, "NO COVERAGE"));
+  const veg = r.cells_vegetation ? `, ${count(r.cells_vegetation)} under trees` : "";
+  $("r-meta").textContent = `${count(r.cells)} cells${veg} · ${b.centroid.lat.toFixed(5)} ${minus(b.centroid.lon.toFixed(5))}`;
+  $("r-summary").hidden = false;
+  $("result").replaceChildren(content);
+  $("r-details").open = false;
+  $("reading").hidden = false;
 }
 
 function buildingTitle(b) {
@@ -1460,6 +2046,7 @@ function rankLabel(k) {
 // record is reported again when the reply arrives) and redraws the pane.
 function trace(exchange) {
   lastExchange = exchange;
+  remember(exchanges, exchange);
   renderDebug();
 }
 
@@ -1470,27 +2057,49 @@ function setDebug(open) {
   renderDebug();
 }
 
-// renderDebug fills the pane with the last request and reply, pretty
-// printed; long strings (the base64 raster) are shortened unless the box
-// is unticked. Nothing is formatted while the pane is closed.
+// renderDebug fills the pane: the list of recent exchanges, the chosen
+// one's status, time, sizes and request id, and its request or reply,
+// pretty printed and colored, with long strings (the base64 raster)
+// shortened unless the switch is off. Nothing is formatted while the pane
+// is closed.
 function renderDebug() {
   if (!debugOpen) return;
-  const x = lastExchange;
+  const x = shownExchange || lastExchange;
+  const sel = $("debugHistory");
+  sel.replaceChildren(...(exchanges.length ? exchanges.map((e, i) => el("option", { value: String(i), selected: e.x === x }, historyLabel(e.x, e.at))) : [el("option", {}, "No request sent yet.")]));
+  sel.disabled = !exchanges.length;
   $("debugSummary").textContent = exchangeSummary(x);
+  const state = exchangeState(x);
+  const tag = $("debugState");
+  tag.hidden = !x;
+  tag.className = `tag ${state === "ok" ? "los" : state === "waiting" ? "nlos" : "fault"}`;
+  tag.textContent = state === "waiting" ? "WAITING" : x?.error ? "FAILED" : `HTTP ${x?.status}`;
+  $("debugTime").textContent = x && state !== "waiting" && !x.error ? formatMs(x.ms) : "";
+  $("debugSize").textContent = x ? `${formatBytes(x.requestBytes)} sent${x.bytes != null ? ` · ${formatBytes(x.bytes)} received` : ""}` : "";
+  $("debugIdRow").hidden = !x?.requestId;
+  $("debugId").textContent = x?.requestId || "";
+  $("debugError").hidden = !x?.error;
+  $("debugError").textContent = x?.error ? `No reply: ${x.error}` : "";
+  for (const [side, tab, pre] of [["request", "tabRequest", "debugRequest"], ["reply", "tabReply", "debugReply"]]) {
+    $(tab).setAttribute("aria-selected", String(side === debugSide));
+    $(pre).hidden = side !== debugSide;
+  }
   const maxString = $("debugShorten").checked ? 96 : 0;
-  $("debugRequest").textContent = x ? prettyJSON(x.request, { maxString }) : "";
-  let reply = "";
-  if (x?.reply != null) reply = prettyJSON(x.reply, { maxString });
-  else if (x?.error) reply = `(no reply: ${x.error})`;
-  else if (x && x.status != null) reply = `(HTTP ${x.status}, body not JSON)`;
-  else if (x) reply = "(waiting…)";
-  $("debugReply").textContent = reply;
+  let text = "";
+  if (debugSide === "request") text = !x ? "" : x.request == null ? `(${x.method}: no body)` : prettyJSON(x.request, { maxString });
+  else if (x?.reply != null) text = prettyJSON(x.reply, { maxString });
+  else if (x?.error) text = `(no reply: ${x.error})`;
+  else if (x && x.status != null) text = `(HTTP ${x.status}, body not JSON)`;
+  else if (x) text = "(waiting…)";
+  $(debugSide === "request" ? "debugRequest" : "debugReply").innerHTML = highlightJSON(text);
+  $("copyJSON").disabled = !x || (debugSide === "request" ? x.request == null : x.reply == null);
+  $("saveExchange").disabled = !x;
 }
 
 // copyJSON puts the full (unshortened) JSON of one side of the exchange
 // on the clipboard.
 async function copyJSON(side, button) {
-  const x = lastExchange;
+  const x = shownExchange || lastExchange;
   const value = side === "request" ? x?.request : x?.reply;
   if (value === undefined || value === null) return;
   try {
@@ -1517,7 +2126,7 @@ function saveFile(name, blob) {
 // saveExchange writes the last request and reply to a file, with the
 // service's request id, to attach to a support report (service 0.12.0).
 function saveExchange(button) {
-  const x = lastExchange;
+  const x = shownExchange || lastExchange;
   if (!x) return;
   const now = new Date();
   saveFile(savedExchangeName(x, now), new Blob([JSON.stringify(savedExchange(x, { page: SAMPLE_VERSION, now }), null, 2)], { type: "application/json" }));
@@ -1552,65 +2161,172 @@ function flash(button, text) {
   setTimeout(() => (button.textContent = label), 1200);
 }
 
+// --- keyboard ---
+
+// onKey: Esc closes the tower list or cancels the running request; P, L
+// and B pick a tool (not while typing in a field).
+function onKey(e) {
+  if (e.key === "Escape") {
+    if (!$("tp-pop").hidden) {
+      openPicker(false);
+      $("tp-trig").focus();
+      return;
+    }
+    if (inFlight) inFlight.abort();
+    if (pointInFlight) pointInFlight.abort();
+    return;
+  }
+  if (e.target.closest("input, select, textarea, dialog") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = { p: "patch", l: "link", b: "buildings" }[e.key.toLowerCase()];
+  if (k) setTool(k);
+}
+
+// --- number fields ---
+
+// addSteppers gives every number field the page's own stepper, spaced
+// from the digits; holding a button repeats.
+const CHEV_UP = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
+const CHEV_DN = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+function addSteppers() {
+  for (const box of document.querySelectorAll(".num-in")) {
+    const input = box.querySelector("input");
+    const name = box.parentElement.querySelector("label")?.firstChild?.textContent.trim().toLowerCase() || "value";
+    const st = el("span", { className: "stepper" });
+    for (const [dir, icon] of [[1, CHEV_UP], [-1, CHEV_DN]]) {
+      const b = el("button", { type: "button", tabIndex: -1 }); // the field itself takes the arrow keys
+      b.setAttribute("aria-label", `${dir > 0 ? "Increase" : "Decrease"} ${name}`);
+      b.innerHTML = icon;
+      let hold = 0;
+      const step = () => {
+        if (dir > 0) input.stepUp();
+        else input.stepDown();
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      const stop = () => {
+        clearTimeout(hold);
+        clearInterval(hold);
+      };
+      b.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        step();
+        hold = setTimeout(() => (hold = setInterval(step, 70)), 400);
+      });
+      b.addEventListener("pointerup", stop);
+      b.addEventListener("pointerleave", stop);
+      st.append(b);
+    }
+    box.append(st);
+  }
+}
+
 // --- start ---
 
 async function start() {
+  addSteppers();
+  wirePicker();
+  for (const b of document.querySelectorAll(".tool")) b.addEventListener("click", () => setTool(b.dataset.tool));
+  for (const b of document.querySelectorAll("[data-basemap]")) b.addEventListener("click", () => setBasemap(b.dataset.basemap));
+  for (const b of document.querySelectorAll("[data-select]")) {
+    b.addEventListener("click", () => {
+      selectBy = b.dataset.select;
+      applySelection();
+    });
+  }
+  $("r-close").addEventListener("click", closeReading);
+  // The reading card stops above the key, whatever the key's height.
+  new ResizeObserver(([e]) => document.documentElement.style.setProperty("--key-h", `${Math.round(e.target.getBoundingClientRect().height)}px`)).observe($("key"));
+  $("toast").addEventListener("click", () => toast("error", ""));
+  document.addEventListener("keydown", onKey);
   applyMode();
   $("debugToggle").addEventListener("click", () => setDebug(!debugOpen));
   $("debugShorten").addEventListener("change", renderDebug);
-  $("copyRequest").addEventListener("click", (ev) => copyJSON("request", ev.currentTarget));
-  $("copyReply").addEventListener("click", (ev) => copyJSON("reply", ev.currentTarget));
+  $("debugClose").addEventListener("click", () => setDebug(false));
+  $("copyJSON").addEventListener("click", (ev) => copyJSON(debugSide, ev.currentTarget));
+  $("copyId").addEventListener("click", async (ev) => {
+    try {
+      await navigator.clipboard.writeText($("debugId").textContent);
+      flash(ev.currentTarget, "Copied");
+    } catch {
+      flash(ev.currentTarget, "Copy failed");
+    }
+  });
+  // Choosing an older exchange holds it; choosing the newest follows again.
+  $("debugHistory").addEventListener("change", (ev) => {
+    const i = Number(ev.target.value);
+    shownExchange = i > 0 ? exchanges[i]?.x || null : null;
+    renderDebug();
+  });
+  for (const [side, tab] of [["request", "tabRequest"], ["reply", "tabReply"]]) {
+    $(tab).addEventListener("click", () => {
+      debugSide = side;
+      renderDebug();
+    });
+  }
+  for (const b of document.querySelectorAll("[data-atm]")) b.addEventListener("click", () => setAtmosphere(b.dataset.atm));
+  $("resetSettings").addEventListener("click", resetSettings);
   $("saveExchange").addEventListener("click", (ev) => saveExchange(ev.currentTarget));
   $("diagnostics").addEventListener("click", (ev) => downloadDiagnostics(ev.currentTarget));
-  for (const r of document.querySelectorAll("input[name=mode]")) r.addEventListener("change", () => r.checked && setMode(r.value));
   $("minSignalDbm").addEventListener("change", () => {
     renderLegend();
     restyleBuildings();
   });
-  $("colorBy").addEventListener("change", restyleBuildings);
+  for (const b of document.querySelectorAll("[data-colorby]")) {
+    b.addEventListener("click", () => {
+      colorBy = b.dataset.colorby;
+      for (const x of document.querySelectorAll("[data-colorby]")) x.setAttribute("aria-checked", String(x === b));
+      restyleBuildings();
+    });
+  }
+  $("buildingRadius").addEventListener("change", buildingPreview);
+  $("buildingRadius").addEventListener("input", buildingPreview);
   const pal = $("signalPalette");
   pal.replaceChildren(...Object.entries(PALETTES).map(([v, label]) => el("option", { value: v }, label)));
+  pal.addEventListener("change", () => setPalette(pal.value, { auto: false }));
+  if (paletteAuto) setSignalPalette("rainbow"); // the satellite imagery is the first basemap
   pal.value = signalPalette();
-  pal.addEventListener("change", () => {
-    setSignalPalette(pal.value);
-    recolor();
-  });
   for (const id of ["enableLOS", "enableNLOS"]) {
     $(id).addEventListener("change", () => {
       renderLegend();
       show("error", "");
-      show("buildingError", "");
-      checkFlags(options(), mode === "patch" ? "error" : "buildingError");
+      checkFlags(options(), "error");
     });
   }
-  $("clear").addEventListener("click", clearRasters);
+  $("clear").addEventListener("click", clearMap);
   wireProfile();
   $("evaluateBuildings").addEventListener("click", evaluateBuildings);
-  $("buildingSelect").addEventListener("change", applySelection);
   $("drawWindow").addEventListener("click", () => armWindow(!windowArmed));
   $("aboutOpen").addEventListener("click", openAbout);
+  for (const b of document.querySelectorAll("[data-about]")) b.addEventListener("click", openAbout);
+  $("setupToggle").addEventListener("click", () => setSetupOpen(!document.body.classList.contains("setup-open")));
+  $("setupClose").addEventListener("click", () => setSetupOpen(false));
+  // The debug pane covers a phone's screen: opening it closes the sheet.
+  $("debugToggle").addEventListener("click", () => isPhone() && setSetupOpen(false));
+  applyPhone();
+  PHONE.addEventListener("change", applyPhone);
+  new ResizeObserver(([e]) => document.documentElement.style.setProperty("--dock-h", `${Math.round(e.target.getBoundingClientRect().height)}px`)).observe($("dock"));
   $("aboutClose").addEventListener("click", () => $("about").close());
   $("removeWindow").addEventListener("click", removeWindow);
   $("stopBuildings").addEventListener("click", stopBuildings);
-  $("clearBuildings").addEventListener("click", clearBuildings);
   applyUnits();
   const loaded = await loadTowers(config.towersUrl || "towers.json");
   TOWERS = convertTowers(loaded.towers, loaded.units, UNITS);
   MAP_CENTER = loaded.center;
   for (const t of TOWERS) enabled.add(t.id);
-  renderTowerList();
+  renderTowerSummary();
+  $("tp-foot").textContent = `${TOWERS.length} tower${TOWERS.length === 1 ? "" : "s"} from ${config.towersUrl || "towers.json"} · Esc closes`;
   await initMap();
   // The footprints are optional: without the file the buildings mode is
   // simply disabled, with the reason shown.
   try {
     BUILDINGS = await loadBuildings(config.buildingsUrl || "buildings.json");
-    $("buildingCount").textContent = `(${BUILDINGS.length} from ${config.buildingsUrl || "buildings.json"})`;
+    $("runbar").title = `${count(BUILDINGS.length)} footprints from ${config.buildingsUrl || "buildings.json"}`;
     windowInfo();
   } catch (e) {
-    $("buildingCount").textContent = "(none)";
-    show("buildingError", `${e.message}; run tools/fetch-osm-buildings.sh and tools/compact-buildings.py (see README)`);
+    // Not an error for the other tools: the run bar says it.
+    buildingsMissing = `No footprints: ${e.message}. Make them with tools/fetch-buildings.py (see README).`;
   }
   buildingButtons(false);
+  buildingPreview();
 }
 
-start().catch((e) => show("error", e.message));
+start().catch((e) => show("error", `the page failed to start: ${e.message}`));
