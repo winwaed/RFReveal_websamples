@@ -2,9 +2,9 @@
 
 rfreveal-map is the web demo for [RF Reveal](https://rfreveal.com/), and
 consists of a single HTML page that displays your towers on a Google map and
-queries the RF Reveal servicer. This is intended as a demonstration
+queries the RF Reveal service. This is intended as a demonstration
 application, but can also be used as an interactive front end. It is
-published under the BSD 3-clause license, so you are free to modify it to
+published under the BSD 3-Clause License, so you are free to modify it to
 meet your own needs (or you can hire us to customize it!).
 
 Pick a tool in the bar at the bottom and click the map: **Patch** draws
