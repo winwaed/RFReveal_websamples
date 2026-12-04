@@ -89,6 +89,11 @@ test("path flags and the receiver clearance reach the request", () => {
   assert.equal(losOnly.rxclearance, undefined, "a zero clearance is not sent");
   assert.deepEqual(pathFlags({ enableLOS: true, enableNLOS: false, rxClearance: 2.5 }), { enable_los: 1, enable_nlos: 0, rxclearance: 2.5 });
   assert.ok(flagsValid({ enableLOS: true, enableNLOS: false }));
+  // veg_growth goes out only when set, negative values too.
+  assert.equal(buildRequest({ ...base, vegGrowth: 0 }).veg_growth, undefined, "no growth is not sent");
+  assert.equal(buildRequest({ ...base, vegGrowth: 2.5 }).veg_growth, 2.5);
+  assert.equal(pathFlags({ vegGrowth: -3 }).veg_growth, -3);
+  assert.equal(pathFlags({ vegGrowth: NaN }).veg_growth, undefined, "an empty field is not sent");
   assert.ok(flagsValid({ enableLOS: false, enableNLOS: true }));
   assert.ok(!flagsValid({ enableLOS: false, enableNLOS: false }), "neither path type is refused before the service sees it");
 });

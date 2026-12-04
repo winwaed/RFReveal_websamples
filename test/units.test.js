@@ -45,7 +45,8 @@ test("FIELDS give the same inputs in both units, within the service's limits", (
   assert.deepEqual(Object.keys(FIELDS.metric), Object.keys(FIELDS.imperial));
   for (const [id, m] of Object.entries(FIELDS.metric)) {
     const i = FIELDS.imperial[id];
-    assert.ok(Math.abs(toMeters(i.value, "imperial") - m.value) / m.value < 0.1, `${id} default`);
+    const off = Math.abs(toMeters(i.value, "imperial") - m.value);
+    assert.ok(m.value === 0 ? off === 0 : off / m.value < 0.1, `${id} default`);
     assert.ok(toMeters(i.max, "imperial") <= m.max + 0.01, `${id} max`);
     assert.ok(toMeters(i.min, "imperial") >= m.min - 0.01, `${id} min`);
   }

@@ -12,7 +12,7 @@ import { fetchJSON, pathFlags, signalColor } from "./patch.js";
 // (lat, lon) using the enabled towers: the patch request without the
 // patch (no radius). Heights are in the request's units; a height that is not positive is
 // left out (the service needs at least one).
-export function buildPointRequest({ lat, lon, towers, aboveGround = 0, aboveSurface = 0, minSignalDbm, atmosphere = "none", enableLOS = true, enableNLOS = true, rxClearance = 0, units = "metric" }) {
+export function buildPointRequest({ lat, lon, towers, aboveGround = 0, aboveSurface = 0, minSignalDbm, atmosphere = "none", enableLOS = true, enableNLOS = true, rxClearance = 0, vegGrowth = 0, units = "metric" }) {
   const rx = {};
   if (aboveGround > 0) rx.above_ground = aboveGround;
   if (aboveSurface > 0) rx.above_surface = aboveSurface;
@@ -24,7 +24,7 @@ export function buildPointRequest({ lat, lon, towers, aboveGround = 0, aboveSurf
     towers: towers.map((t) => ({ id: t.id, name: t.name, lat: t.lat, lon: t.lon, radios: t.radios })),
   };
   if (atmosphere && atmosphere !== "none") req.options = { atmosphere };
-  Object.assign(req, pathFlags({ enableLOS, enableNLOS, rxClearance }));
+  Object.assign(req, pathFlags({ enableLOS, enableNLOS, rxClearance, vegGrowth }));
   return req;
 }
 

@@ -15,6 +15,7 @@ const pointRequest = {
   enable_los: 1,
   enable_nlos: 1,
   rxclearance: 4,
+  veg_growth: -2,
 };
 
 test("buildProfileRequest: the point request's settings, one tower and radio, one height", () => {
@@ -28,18 +29,20 @@ test("buildProfileRequest: the point request's settings, one tower and radio, on
   assert.equal(req.enable_los, 1);
   assert.equal(req.enable_nlos, 1);
   assert.equal(req.rxclearance, 4);
+  assert.equal(req.veg_growth, -2);
   assert.equal(req.samples, 300);
   assert.deepEqual(req.range, [12, 100]);
   assert.equal(req.towers, undefined);
   // A height the point request lacks falls back to the one it has; no
   // samples or range when not given; no options when the point had none.
-  const bare = { ...pointRequest, rx_height: { above_surface: 2 }, options: undefined, rxclearance: undefined };
+  const bare = { ...pointRequest, rx_height: { above_surface: 2 }, options: undefined, rxclearance: undefined, veg_growth: undefined };
   const r2 = buildProfileRequest({ request: bare, towerId: "a", radioId: "a1", rxHeight: "above_ground" });
   assert.deepEqual(r2.rx_height, { above_surface: 2 });
   assert.equal(r2.samples, undefined);
   assert.equal(r2.range, undefined);
   assert.equal("options" in r2, false);
   assert.equal("rxclearance" in r2, false);
+  assert.equal("veg_growth" in r2, false);
   assert.throws(() => buildProfileRequest({ request: pointRequest, towerId: "zz", radioId: "a1", rxHeight: "above_ground" }), /no tower zz/);
   assert.throws(() => buildProfileRequest({ request: pointRequest, towerId: "a", radioId: "a9", rxHeight: "above_ground" }), /no radio a9/);
 });

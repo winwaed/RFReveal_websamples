@@ -63,13 +63,15 @@ export function convertTowers(towers, from, to) {
 
 // FIELDS gives each length input of the panel its default, limits and
 // step in either units (the limits are the service's: radius 1 to 100 m,
-// receiver clearance 1 to 20 m; the building radius is the page's own).
+// receiver clearance 1 to 20 m, vegetation growth -30 to 30 m; the
+// building radius is the page's own).
 export const FIELDS = {
   metric: {
     radius: { value: 20, min: 1, max: 100, step: 1 },
     aboveGround: { value: 5, min: 0, max: 60, step: 1 },
     aboveSurface: { value: 2, min: 0, max: 60, step: 1 },
     rxClearance: { value: 3, min: 1, max: 20, step: 0.5 },
+    vegGrowth: { value: 0, min: -30, max: 30, step: 0.5 },
     buildingRadius: { value: 1000, min: 50, max: 3000, step: 50 },
   },
   imperial: {
@@ -77,6 +79,7 @@ export const FIELDS = {
     aboveGround: { value: 16, min: 0, max: 196, step: 1 },
     aboveSurface: { value: 6.5, min: 0, max: 196, step: 0.5 },
     rxClearance: { value: 10, min: 3.3, max: 65, step: 0.5 },
+    vegGrowth: { value: 0, min: -98, max: 98, step: 1 },
     buildingRadius: { value: 3300, min: 200, max: 9800, step: 100 },
   },
 };

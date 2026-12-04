@@ -146,7 +146,7 @@ export function hilbertIndex(n, x, y) {
 // (patch.js pathFlags; docs/building-plan.md 1.3). The service's cell
 // raster option (docs/building-api.md 4.5) is not requested: the sample
 // shows the figures only.
-export function buildBuildingRequest({ buildings, towers, aboveSurface, minSignalDbm, signalRank = 3, atmosphere = "none", detail = "radios", enableLOS = true, enableNLOS = true, rxClearance = 0, units = "metric" }) {
+export function buildBuildingRequest({ buildings, towers, aboveSurface, minSignalDbm, signalRank = 3, atmosphere = "none", detail = "radios", enableLOS = true, enableNLOS = true, rxClearance = 0, vegGrowth = 0, units = "metric" }) {
   const req = {
     units,
     min_signal_dbm: minSignalDbm,
@@ -157,7 +157,7 @@ export function buildBuildingRequest({ buildings, towers, aboveSurface, minSigna
     towers: towers.map((t) => ({ id: t.id, name: t.name, lat: t.lat, lon: t.lon, radios: t.radios })),
   };
   if (atmosphere && atmosphere !== "none") req.options = { atmosphere };
-  Object.assign(req, pathFlags({ enableLOS, enableNLOS, rxClearance }));
+  Object.assign(req, pathFlags({ enableLOS, enableNLOS, rxClearance, vegGrowth }));
   return req;
 }
 

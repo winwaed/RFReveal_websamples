@@ -24,7 +24,7 @@ import { extentSummary, fetchExtent, maskPaths } from "./extent.js";
 
 const config = window.RFREVEAL_CONFIG || {};
 // SAMPLE_VERSION names this page in saved files; keep it with the footer and import map in index.html.
-const SAMPLE_VERSION = "rfreveal-map sample 0.9.0";
+const SAMPLE_VERSION = "rfreveal-map sample 0.9.1";
 const API_BASE = (config.apiBase || "http://localhost:8080").replace(/\/+$/, "");
 // The page's length units (units.js): every request carries them, every
 // figure shown is in them.
@@ -98,6 +98,7 @@ function options() {
     enableLOS: $("enableLOS").checked,
     enableNLOS: $("enableNLOS").checked,
     rxClearance: Number($("rxClearance").value),
+    vegGrowth: Number($("vegGrowth").value),
     buildingRadius: Number($("buildingRadius").value),
     buildingSelect: selectBy,
     colorBy,
@@ -863,7 +864,7 @@ async function evaluatePoint(lat, lon) {
   hidePoint();
   const ctl = new AbortController();
   pointInFlight = ctl;
-  const request = buildPointRequest({ lat, lon, towers, ...heights, minSignalDbm: opts.minSignalDbm, atmosphere: opts.atmosphere, enableLOS: opts.enableLOS, enableNLOS: opts.enableNLOS, rxClearance: opts.rxClearance, units: UNITS });
+  const request = buildPointRequest({ lat, lon, towers, ...heights, minSignalDbm: opts.minSignalDbm, atmosphere: opts.atmosphere, enableLOS: opts.enableLOS, enableNLOS: opts.enableNLOS, rxClearance: opts.rxClearance, vegGrowth: opts.vegGrowth, units: UNITS });
   show("status", "Evaluating the link budget… Esc cancels");
   try {
     const reply = await fetchPoint(API_BASE, request, { signal: ctl.signal, trace });
@@ -1647,14 +1648,16 @@ function bestRadioRows(reply) {
   return rows;
 }
 
-// pathsText says which path types a reply counted and the receiver
-// clearance it used (echoed by the service as applied).
+// pathsText says which path types a reply counted, the receiver
+// clearance it used and any vegetation growth (echoed by the service).
 function pathsText(reply) {
   const kinds = [];
   if (reply.enable_los) kinds.push("line of sight");
   if (reply.enable_nlos) kinds.push("non-line-of-sight (diffraction, vegetation)");
   const clearance = reply.enable_nlos && reply.rxclearance != null ? `, receiver clearance ${reply.rxclearance} ${lengthUnit(reply.units || UNITS)}` : "";
-  return `Paths: ${kinds.join(" and ")}${clearance}`;
+  const g = reply.veg_growth;
+  const growth = g ? `; vegetation ${g > 0 ? "grown" : "cut"} by ${Math.abs(g)} ${lengthUnit(reply.units || UNITS)} since the survey` : "";
+  return `Paths: ${kinds.join(" and ")}${clearance}${growth}`;
 }
 
 // summaryLines appends the best-coverage and strongest radios of one
@@ -1871,7 +1874,7 @@ async function evaluateBuildings() {
   try {
     for (let k = 0; k < groups.length; k++) {
       progress(k);
-      const req = buildBuildingRequest({ buildings: groups[k], towers, aboveSurface: opts.aboveSurface, minSignalDbm: opts.minSignalDbm, atmosphere: opts.atmosphere, enableLOS: opts.enableLOS, enableNLOS: opts.enableNLOS, rxClearance: opts.rxClearance, units: UNITS });
+      const req = buildBuildingRequest({ buildings: groups[k], towers, aboveSurface: opts.aboveSurface, minSignalDbm: opts.minSignalDbm, atmosphere: opts.atmosphere, enableLOS: opts.enableLOS, enableNLOS: opts.enableNLOS, rxClearance: opts.rxClearance, vegGrowth: opts.vegGrowth, units: UNITS });
       const reply = await fetchBuildings(API_BASE, req, { signal: ctl.signal, trace });
       if (ctl.signal.aborted) return;
       for (const b of reply.buildings) {

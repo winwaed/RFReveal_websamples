@@ -122,6 +122,8 @@ test("buildBuildingRequest sends GeoJSON polygons and the roof height", () => {
   assert.equal(req.enable_los, 1);
   assert.equal(req.enable_nlos, 1);
   assert.equal(req.rxclearance, undefined);
+  assert.equal(req.veg_growth, undefined);
+  assert.equal(buildBuildingRequest({ buildings: b, towers, aboveSurface: 2, minSignalDbm: -80, vegGrowth: -1.5 }).veg_growth, -1.5);
   const nlosOff = buildBuildingRequest({ buildings: b, towers, aboveSurface: 2, minSignalDbm: -80, enableNLOS: false, rxClearance: 4 });
   assert.equal(nlosOff.enable_los, 1);
   assert.equal(nlosOff.enable_nlos, 0);

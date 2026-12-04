@@ -9,7 +9,7 @@
   <!-- The fonts are served with the page (vendor/fonts, SIL Open Font
        License), so the panels look the same where Google Fonts is blocked. -->
   <link rel="stylesheet" href="vendor/fonts/fonts.css">
-  <link rel="stylesheet" href="styles.css?v=0.9.0">
+  <link rel="stylesheet" href="styles.css?v=0.9.1">
 </head>
 <body data-mode="patch">
   <!-- The map fills the window; every panel floats over it. -->
@@ -89,6 +89,7 @@
       <h2 class="lbl">Propagation</h2>
       <label class="row">Line of sight<input class="tg" type="checkbox" id="enableLOS" checked></label>
       <label class="row"><span>Diffraction + foliage<span class="sub">NLOS; line of sight only at 28 and 60 GHz</span></span><input class="tg" type="checkbox" id="enableNLOS" checked></label>
+      <div class="row"><label for="vegGrowth">Vegetation growth<span class="sub">Since the lidar survey; negative for cutting</span></label><div class="num-in"><input id="vegGrowth" type="number"><span class="unit" data-unit="length">m</span></div></div>
     </section>
     <!-- Phones only: the basemap, the debug switch and the key move here. -->
     <section id="phoneView" class="phone-only">
@@ -243,7 +244,7 @@
 
   <dialog id="about" class="glass" aria-labelledby="aboutTitle">
     <h2 id="aboutTitle">About this demo</h2>
-    <p><strong>rfreveal-map</strong>, sample <span class="mono">0.9.0</span>: an open-source web page that shows what the
+    <p><strong>rfreveal-map</strong>, sample <span class="mono">0.9.1</span>: an open-source web page that shows what the
       RF Reveal service computes. <span id="aboutService">Service: not reached yet.</span></p>
     <h3>Data credits</h3>
     <ul>
@@ -288,17 +289,17 @@
   <script type="importmap">
   {
     "imports": {
-      "./patch.js": "./patch.js?v=0.9.0",
-      "./building.js": "./building.js?v=0.9.0",
-      "./towers.js": "./towers.js?v=0.9.0",
-      "./units.js": "./units.js?v=0.9.0",
-      "./point.js": "./point.js?v=0.9.0",
-      "./debug.js": "./debug.js?v=0.9.0",
-      "./extent.js": "./extent.js?v=0.9.0",
-      "./profile.js": "./profile.js?v=0.9.0"
+      "./patch.js": "./patch.js?v=0.9.1",
+      "./building.js": "./building.js?v=0.9.1",
+      "./towers.js": "./towers.js?v=0.9.1",
+      "./units.js": "./units.js?v=0.9.1",
+      "./point.js": "./point.js?v=0.9.1",
+      "./debug.js": "./debug.js?v=0.9.1",
+      "./extent.js": "./extent.js?v=0.9.1",
+      "./profile.js": "./profile.js?v=0.9.1"
     }
   }
   </script>
-  <script type="module" src="app.js?v=0.9.0"></script>
+  <script type="module" src="app.js?v=0.9.1"></script>
 </body>
 </html>

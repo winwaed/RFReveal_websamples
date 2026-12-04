@@ -35,6 +35,7 @@ export function buildProfileRequest({ request, towerId, radioId, rxHeight, sampl
   };
   if (request.options) body.options = request.options;
   if (request.rxclearance != null) body.rxclearance = request.rxclearance;
+  if (request.veg_growth != null) body.veg_growth = request.veg_growth;
   if (samples) body.samples = samples;
   if (range) body.range = [Math.max(0, Math.floor(range[0])), Math.ceil(range[1])];
   return body;

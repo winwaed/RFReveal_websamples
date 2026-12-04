@@ -298,7 +298,13 @@ count (`enable_los`, `enable_nlos`; the page refuses to have both off). With
 NLOS on, a cell without line of sight gets the service's estimate of the
 diffraction loss over the surface and the vegetation loss through
 canopy, and the raster's second band marks it: NLOS pixels are drawn
-with a diagonal hatch. Under **More settings**, *Receiver clearance* (1
+with a diagonal hatch. *Vegetation growth* (default 0, up to 30 m either
+way) is added to the height of every vegetation cell, to show what the
+trees grown since the lidar survey (or, negative, cut back since) do to
+coverage; trees are never cut below the ground, the tower's own cell is
+left as surveyed, and growth can turn low vegetation into tree cells
+(`veg_growth`, rfreveald 0.17.0 or later; the field is sent only when it
+is not 0). Under **More settings**, *Receiver clearance* (1
 to 20 m, default 3) is how far around the receiver the surface is
 ignored, so a roof edge beside it does not block it; *Atmosphere* adds
 nothing (**None**), or the ITU gas and rain losses for the rain rate

@@ -18,6 +18,8 @@ test("buildPointRequest is the patch request without the patch", () => {
   assert.equal(req.enable_los, 1);
   assert.equal(req.enable_nlos, 0);
   assert.equal(req.rxclearance, 4);
+  assert.equal(req.veg_growth, undefined);
+  assert.equal(buildPointRequest({ lat: 33.91, lon: -98.49, towers, aboveGround: 5, minSignalDbm: -80, vegGrowth: 3 }).veg_growth, 3);
   assert.equal(req.options, undefined);
   assert.deepEqual(req.towers[0].radios, towers[0].radios);
   // The buildings mode sends the surface height only; the atmosphere goes
