@@ -24,7 +24,7 @@ import { extentSummary, fetchExtent, maskPaths } from "./extent.js";
 
 const config = window.RFREVEAL_CONFIG || {};
 // SAMPLE_VERSION names this page in saved files; keep it with the footer and import map in index.html.
-const SAMPLE_VERSION = "rfreveal-map sample 0.9.1";
+const SAMPLE_VERSION = "rfreveal-map sample 0.9.2";
 const API_BASE = (config.apiBase || "http://localhost:8080").replace(/\/+$/, "");
 // The page's length units (units.js): every request carries them, every
 // figure shown is in them.
@@ -99,6 +99,7 @@ function options() {
     enableNLOS: $("enableNLOS").checked,
     rxClearance: Number($("rxClearance").value),
     vegGrowth: Number($("vegGrowth").value),
+    vegDensity: $("vegDensity").value,
     buildingRadius: Number($("buildingRadius").value),
     buildingSelect: selectBy,
     colorBy,
@@ -439,11 +440,26 @@ function setAtmosphere(mode) {
   $("atmNote").textContent = ATM_NOTES[mode] || "";
 }
 
+const VEG_NOTES = {
+  low: "Half the loss per meter: sparse stands, trees out of leaf.",
+  medium: "Typical woodland.",
+  high: "Twice the loss per meter: dense stands in full leaf.",
+};
+
+// setVegDensity picks the vegetation density the requests ask for
+// (veg_density; medium is the service's default and is not sent).
+function setVegDensity(mode) {
+  $("vegDensity").value = mode;
+  for (const b of document.querySelectorAll("[data-veg]")) b.setAttribute("aria-checked", String(b.dataset.veg === mode));
+  $("vegDensityNote").textContent = VEG_NOTES[mode] || "";
+}
+
 // resetSettings puts every field, switch and the atmosphere back to the
 // page's defaults; the panel, key and building count follow.
 function resetSettings() {
   applyUnits();
   setAtmosphere("none");
+  setVegDensity("medium");
   for (const id of ["enableLOS", "enableNLOS"]) $(id).checked = true;
   for (const id of [...Object.keys(FIELDS[UNITS]), "enableLOS", "enableNLOS"]) $(id).dispatchEvent(new Event("change", { bubbles: true }));
   toast("note", "Settings reset to the defaults.", { ms: 2500 });
@@ -864,7 +880,7 @@ async function evaluatePoint(lat, lon) {
   hidePoint();
   const ctl = new AbortController();
   pointInFlight = ctl;
-  const request = buildPointRequest({ lat, lon, towers, ...heights, minSignalDbm: opts.minSignalDbm, atmosphere: opts.atmosphere, enableLOS: opts.enableLOS, enableNLOS: opts.enableNLOS, rxClearance: opts.rxClearance, vegGrowth: opts.vegGrowth, units: UNITS });
+  const request = buildPointRequest({ lat, lon, towers, ...heights, minSignalDbm: opts.minSignalDbm, atmosphere: opts.atmosphere, enableLOS: opts.enableLOS, enableNLOS: opts.enableNLOS, rxClearance: opts.rxClearance, vegGrowth: opts.vegGrowth, vegDensity: opts.vegDensity, units: UNITS });
   show("status", "Evaluating the link budget… Esc cancels");
   try {
     const reply = await fetchPoint(API_BASE, request, { signal: ctl.signal, trace });
@@ -1649,7 +1665,8 @@ function bestRadioRows(reply) {
 }
 
 // pathsText says which path types a reply counted, the receiver
-// clearance it used and any vegetation growth (echoed by the service).
+// clearance it used, any vegetation growth and a density other than
+// medium (both echoed by the service).
 function pathsText(reply) {
   const kinds = [];
   if (reply.enable_los) kinds.push("line of sight");
@@ -1657,7 +1674,8 @@ function pathsText(reply) {
   const clearance = reply.enable_nlos && reply.rxclearance != null ? `, receiver clearance ${reply.rxclearance} ${lengthUnit(reply.units || UNITS)}` : "";
   const g = reply.veg_growth;
   const growth = g ? `; vegetation ${g > 0 ? "grown" : "cut"} by ${Math.abs(g)} ${lengthUnit(reply.units || UNITS)} since the survey` : "";
-  return `Paths: ${kinds.join(" and ")}${clearance}${growth}`;
+  const density = reply.veg_density ? `; ${reply.veg_density} vegetation density` : "";
+  return `Paths: ${kinds.join(" and ")}${clearance}${growth}${density}`;
 }
 
 // summaryLines appends the best-coverage and strongest radios of one
@@ -1874,7 +1892,7 @@ async function evaluateBuildings() {
   try {
     for (let k = 0; k < groups.length; k++) {
       progress(k);
-      const req = buildBuildingRequest({ buildings: groups[k], towers, aboveSurface: opts.aboveSurface, minSignalDbm: opts.minSignalDbm, atmosphere: opts.atmosphere, enableLOS: opts.enableLOS, enableNLOS: opts.enableNLOS, rxClearance: opts.rxClearance, vegGrowth: opts.vegGrowth, units: UNITS });
+      const req = buildBuildingRequest({ buildings: groups[k], towers, aboveSurface: opts.aboveSurface, minSignalDbm: opts.minSignalDbm, atmosphere: opts.atmosphere, enableLOS: opts.enableLOS, enableNLOS: opts.enableNLOS, rxClearance: opts.rxClearance, vegGrowth: opts.vegGrowth, vegDensity: opts.vegDensity, units: UNITS });
       const reply = await fetchBuildings(API_BASE, req, { signal: ctl.signal, trace });
       if (ctl.signal.aborted) return;
       for (const b of reply.buildings) {
@@ -2266,6 +2284,7 @@ async function start() {
     });
   }
   for (const b of document.querySelectorAll("[data-atm]")) b.addEventListener("click", () => setAtmosphere(b.dataset.atm));
+  for (const b of document.querySelectorAll("[data-veg]")) b.addEventListener("click", () => setVegDensity(b.dataset.veg));
   $("resetSettings").addEventListener("click", resetSettings);
   $("saveExchange").addEventListener("click", (ev) => saveExchange(ev.currentTarget));
   $("diagnostics").addEventListener("click", (ev) => downloadDiagnostics(ev.currentTarget));

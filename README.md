@@ -293,7 +293,7 @@ the cells marked as trees.
 **Settings** apply to every tool. *Above ground* and *Above rooftop* are
 the two candidate heights of a patch (a pole and a roof-mounted
 receiver); *Threshold* is the weakest signal that counts as coverage.
-*Line of sight* and *Diffraction + foliage* choose which path types
+*Line of sight* and *Diffraction + vegetation* choose which path types
 count (`enable_los`, `enable_nlos`; the page refuses to have both off). With
 NLOS on, a cell without line of sight gets the service's estimate of the
 diffraction loss over the surface and the vegetation loss through
@@ -304,7 +304,11 @@ trees grown since the lidar survey (or, negative, cut back since) do to
 coverage; trees are never cut below the ground, the tower's own cell is
 left as surveyed, and growth can turn low vegetation into tree cells
 (`veg_growth`, rfreveald 0.17.0 or later; the field is sent only when it
-is not 0). Under **More settings**, *Receiver clearance* (1
+is not 0). *Vegetation density* sets how much signal each meter of
+canopy costs on a non-line-of-sight path: **Low** (half: sparse stands,
+trees out of leaf), **Medium** (the default) or **High** (twice: dense
+stands in full leaf) (`veg_density`, rfreveald 0.18.0 or later; sent
+only when Low or High). Under **More settings**, *Receiver clearance* (1
 to 20 m, default 3) is how far around the receiver the surface is
 ignored, so a roof edge beside it does not block it; *Atmosphere* adds
 nothing (**None**), or the ITU gas and rain losses for the rain rate

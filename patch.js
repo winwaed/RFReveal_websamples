@@ -13,8 +13,9 @@
 // rxClearance (in the request's units) is the receiver clearance of the NLOS profile,
 // omitted when not positive so the service default applies; vegGrowth (also
 // in the request's units) is added to every vegetation cell's surface,
-// omitted when 0.
-export function buildRequest({ lat, lon, towers, radius, aboveGround, aboveSurface, minSignalDbm, atmosphere = "none", enableLOS = true, enableNLOS = true, rxClearance = 0, vegGrowth = 0, units = "metric" }) {
+// omitted when 0; vegDensity (low, medium, high) is the loss per meter of
+// canopy, omitted when medium.
+export function buildRequest({ lat, lon, towers, radius, aboveGround, aboveSurface, minSignalDbm, atmosphere = "none", enableLOS = true, enableNLOS = true, rxClearance = 0, vegGrowth = 0, vegDensity = "medium", units = "metric" }) {
   const rx = {};
   if (aboveGround > 0) rx.above_ground = aboveGround;
   if (aboveSurface > 0) rx.above_surface = aboveSurface;
@@ -27,20 +28,22 @@ export function buildRequest({ lat, lon, towers, radius, aboveGround, aboveSurfa
     towers: towers.map((t) => ({ id: t.id, name: t.name, lat: t.lat, lon: t.lon, radios: t.radios })),
   };
   if (atmosphere && atmosphere !== "none") req.options = { atmosphere };
-  Object.assign(req, pathFlags({ enableLOS, enableNLOS, rxClearance, vegGrowth }));
+  Object.assign(req, pathFlags({ enableLOS, enableNLOS, rxClearance, vegGrowth, vegDensity }));
   return req;
 }
 
 // pathFlags is the request's path-type selection, shared by the patch and
 // building requests: enable_los and enable_nlos as 0/1 integers, the
-// receiver clearance when given and the vegetation growth when not 0 (a
-// service before 0.17.0 does not know veg_growth, so it is sent only when
-// set). Both flags off is refused by the service (a 400), so the page
+// receiver clearance when given, the vegetation growth when not 0 and the
+// vegetation density when low or high (a service before 0.17.0 does not
+// know veg_growth, nor one before 0.18.0 veg_density, so each is sent only
+// when it changes something). Both flags off is refused by the service (a 400), so the page
 // checks flagsValid first.
-export function pathFlags({ enableLOS = true, enableNLOS = true, rxClearance = 0, vegGrowth = 0 }) {
+export function pathFlags({ enableLOS = true, enableNLOS = true, rxClearance = 0, vegGrowth = 0, vegDensity = "medium" }) {
   const out = { enable_los: enableLOS ? 1 : 0, enable_nlos: enableNLOS ? 1 : 0 };
   if (rxClearance > 0) out.rxclearance = rxClearance;
   if (Number.isFinite(vegGrowth) && vegGrowth !== 0) out.veg_growth = vegGrowth;
+  if (vegDensity === "low" || vegDensity === "high") out.veg_density = vegDensity;
   return out;
 }
 

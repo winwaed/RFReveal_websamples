@@ -94,6 +94,12 @@ test("path flags and the receiver clearance reach the request", () => {
   assert.equal(buildRequest({ ...base, vegGrowth: 2.5 }).veg_growth, 2.5);
   assert.equal(pathFlags({ vegGrowth: -3 }).veg_growth, -3);
   assert.equal(pathFlags({ vegGrowth: NaN }).veg_growth, undefined, "an empty field is not sent");
+  // veg_density goes out only when low or high: medium is the service's default.
+  assert.equal(buildRequest(base).veg_density, undefined);
+  assert.equal(buildRequest({ ...base, vegDensity: "medium" }).veg_density, undefined, "medium is not sent");
+  assert.equal(buildRequest({ ...base, vegDensity: "high" }).veg_density, "high");
+  assert.equal(pathFlags({ vegDensity: "low" }).veg_density, "low");
+  assert.equal(pathFlags({ vegDensity: "dense" }).veg_density, undefined, "an unknown value is not sent");
   assert.ok(flagsValid({ enableLOS: false, enableNLOS: true }));
   assert.ok(!flagsValid({ enableLOS: false, enableNLOS: false }), "neither path type is refused before the service sees it");
 });
