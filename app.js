@@ -13,7 +13,7 @@
 // map's own style can hide shops and bus stops. The Debug button shows the
 // last request and reply (debug.js).
 
-import { PALETTES, strengthColor, buildRequest, decodeRaster, fetchPatch, flagsValid, maskUnder, mergeStrongest, rasterToDataURL, setSignalColorReversed, setSignalPalette, signalColor, signalPalette } from "./patch.js";
+import { PALETTES, strengthColor, buildRequest, decodeRaster, fetchJSON, fetchPatch, flagsValid, maskUnder, mergeStrongest, rasterToDataURL, setApiKey, setSignalColorReversed, setSignalPalette, signalColor, signalPalette } from "./patch.js";
 import { batches, bestRadiosPerTower, buildBuildingRequest, buildingColor, coverageColor, fetchBuildings, loadBuildings, normalizeWindow, selectInWindow, selectWithin, toFeature, windowSizeM } from "./building.js";
 import { loadTowers } from "./towers.js";
 import { FIELDS, convertTowers, distanceUnit, kmToDistance, lengthUnit, normalizeUnits, toMeters, unitsName } from "./units.js";
@@ -24,8 +24,37 @@ import { extentSummary, fetchExtent, maskPaths } from "./extent.js";
 
 const config = window.RFREVEAL_CONFIG || {};
 // SAMPLE_VERSION names this page in saved files; keep it with the footer and import map in index.html.
-const SAMPLE_VERSION = "rfreveal-map sample 0.9.2";
+const SAMPLE_VERSION = "rfreveal-map sample 0.9.3";
 const API_BASE = (config.apiBase || "http://localhost:8080").replace(/\/+$/, "");
+// The access key (hosted demo): from the page address (?key=...), which is
+// then removed from the address bar and kept for this browser tab only,
+// else from the tab's earlier visit, else config.apiKey.
+const API_KEY = (() => {
+  let stored = "";
+  try {
+    const url = new URL(location.href);
+    const fromUrl = url.searchParams.get("key");
+    if (fromUrl) {
+      url.searchParams.delete("key");
+      history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+      sessionStorage.setItem("rfreveal-key", fromUrl);
+      return fromUrl;
+    }
+    stored = sessionStorage.getItem("rfreveal-key") || "";
+  } catch {
+    /* storage refused: fall back to the config */
+  }
+  return stored || config.apiKey || "";
+})();
+setApiKey(API_KEY);
+// unreachableText is what the page says when the service does not answer:
+// the hosted demo's own text when the config gives one, else how to start
+// a local service.
+function unreachableText(e) {
+  if (e?.status === 401) return e.detail || "this demo needs a valid access key";
+  if (config.unreachableMessage && (e?.unreachable || e?.status === 503)) return config.unreachableMessage;
+  return `the RF Reveal service at ${API_BASE} did not answer (${e.message}): is it running, and started with -cors-origin ${location.origin}?`;
+}
 // The page's length units (units.js): every request carries them, every
 // figure shown is in them.
 const UNITS = normalizeUnits(config.units);
@@ -487,8 +516,7 @@ async function openAbout() {
   const dlg = $("about");
   if (!dlg.open) dlg.showModal();
   try {
-    const res = await fetch(`${API_BASE}/api/v1/health`);
-    const h = await res.json();
+    const h = await fetchJSON(API_BASE, "/api/v1/health", null, { method: "GET" });
     const e = h.elevation || {};
     $("aboutService").textContent = `Service: rfreveald ${h.version || "?"} at ${API_BASE}` + (e.name ? `, elevation dataset "${e.name}" (${e.tiles} tiles, ${e.zone}).` : ".");
   } catch (err) {
@@ -855,9 +883,9 @@ async function drawExtent() {
     $("extent").title = `Elevation data: ${extentSummary(feature, UNITS)}; the map is shaded outside it.`;
     $("live").className = "led on";
   } catch (e) {
-    $("extent").textContent = "service not reached";
+    $("extent").textContent = e?.status === 401 ? "access key not valid" : "service not reached";
     $("live").className = "led off";
-    show("error", `the RF Reveal service at ${API_BASE} did not answer (${e.message}): is it running, and started with -cors-origin ${location.origin}?`);
+    show("error", unreachableText(e));
   }
 }
 
@@ -1874,6 +1902,10 @@ async function evaluateBuildings() {
   if (!checkFlags(opts, "buildingError")) return;
   const selected = byWindow ? selectInWindow(BUILDINGS, windowBounds) : selectWithin(BUILDINGS, towers, toMeters(opts.buildingRadius, UNITS));
   if (selected.length === 0) return show("buildingError", byWindow ? "no buildings in the window" : `no buildings within ${opts.buildingRadius} ${lengthUnit(UNITS)} of the switched-on towers`);
+  const maxBuildings = Number(config.maxBuildings) || 0;
+  if (maxBuildings > 0 && selected.length > maxBuildings) {
+    return show("buildingError", `${selected.length} buildings selected: this demo evaluates at most ${maxBuildings} in one run, so draw a smaller window or reduce the radius`);
+  }
   clearBuildings();
   const ctl = new AbortController();
   buildingRun = ctl;
@@ -2288,6 +2320,7 @@ async function start() {
   $("resetSettings").addEventListener("click", resetSettings);
   $("saveExchange").addEventListener("click", (ev) => saveExchange(ev.currentTarget));
   $("diagnostics").addEventListener("click", (ev) => downloadDiagnostics(ev.currentTarget));
+  if (config.showDiagnostics === false) $("diagnostics").hidden = true;
   $("minSignalDbm").addEventListener("change", () => {
     renderLegend();
     restyleBuildings();

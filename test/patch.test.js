@@ -349,3 +349,34 @@ test("palettes: viridis and magma, reversible, rainbow the default", () => {
     setSignalPalette("rainbow");
   }
 });
+
+// The access key (hosted demo): sent as a Bearer header when set, on POST
+// and GET; errors carry the status and the gateway's message, and a
+// network failure is marked unreachable (app.js picks the page's text).
+test("fetchJSON sends the access key and reports what failed", async () => {
+  const { fetchJSON, setApiKey } = await import("../patch.js");
+  const seen = [];
+  const reply = (status, body) => ({ ok: status < 400, status, statusText: "", headers: { get: () => null }, text: async () => JSON.stringify(body) });
+  const saved = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => { seen.push(init.headers || {}); return reply(200, { status: "ok" }); };
+    setApiKey("k123");
+    await fetchJSON("https://gw", "/api/v1/patch", { a: 1 });
+    await fetchJSON("https://gw", "/api/v1/health", null, { method: "GET" });
+    assert.equal(seen[0].Authorization, "Bearer k123");
+    assert.equal(seen[0]["Content-Type"], "application/json");
+    assert.equal(seen[1].Authorization, "Bearer k123");
+    setApiKey("");
+    await fetchJSON("https://gw", "/api/v1/patch", { a: 1 });
+    assert.equal(seen[2].Authorization, undefined);
+
+    globalThis.fetch = async () => reply(401, { error: { code: "unauthorized", message: "link expired" } });
+    await assert.rejects(fetchJSON("https://gw", "/api/v1/health", null, { method: "GET" }),
+      (e) => e.status === 401 && e.code === "unauthorized" && e.detail === "link expired");
+    globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+    await assert.rejects(fetchJSON("https://gw", "/api/v1/health", null, { method: "GET" }), (e) => e.unreachable === true);
+  } finally {
+    globalThis.fetch = saved;
+    setApiKey("");
+  }
+});

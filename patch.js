@@ -58,6 +58,14 @@ export function fetchPatch(base, request, opts) {
   return fetchJSON(base, "/api/v1/patch", request, opts);
 }
 
+// The access key for a service behind a gateway that asks for one (the
+// hosted demo): sent as "Authorization: Bearer KEY" with every request
+// when set. app.js sets it from the page address or config.apiKey.
+let apiKey = "";
+export function setApiKey(key) {
+  apiKey = key || "";
+}
+
 // fetchJSON posts a JSON body to a route of the service and returns the
 // decoded reply. Errors carry the service's code and message. trace, when
 // given, is called with the exchange record as the request goes out
@@ -71,9 +79,12 @@ export async function fetchJSON(base, path, request, { signal, trace, method = "
   trace?.(x);
   let res;
   try {
-    res = await fetch(url, method === "GET" ? { method, signal } : {
+    const auth = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+    // GET replies (health, extent) never from the HTTP cache: a cached
+    // extent would make an unreachable service look connected.
+    res = await fetch(url, method === "GET" ? { method, signal, headers: auth, cache: "no-store" } : {
       method,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...auth },
       body: payload,
       signal,
     });
@@ -82,7 +93,9 @@ export async function fetchJSON(base, path, request, { signal, trace, method = "
     x.error = e.name === "AbortError" ? "aborted by the page" : e.message;
     trace?.(x);
     if (e.name === "AbortError") throw e;
-    throw new Error(`cannot reach ${base}: ${e.message} (is the service running, and started with -cors-origin for this page?)`);
+    const err = new Error(`cannot reach ${base}: ${e.message} (is the service running, and started with -cors-origin for this page?)`);
+    err.unreachable = true;
+    throw err;
   }
   let body = null;
   try {
@@ -100,7 +113,11 @@ export async function fetchJSON(base, path, request, { signal, trace, method = "
   if (!res.ok) {
     const msg = body?.error?.message || `${res.status} ${res.statusText}`;
     const code = body?.error?.code || "http_error";
-    throw new Error(`${code}: ${msg}`);
+    const err = new Error(`${code}: ${msg}`);
+    err.status = res.status;
+    err.code = code;
+    err.detail = msg;
+    throw err;
   }
   return body;
 }

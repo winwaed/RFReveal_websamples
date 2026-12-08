@@ -245,6 +245,17 @@ map, the script tag and the About dialog) and `SAMPLE_VERSION` in
 | `units` | `"imperial"` (feet and miles, the service's default) or `"metric"` (meters and kilometers): the units of the panel's fields, every request and every figure shown. The towers file declares its own units and is converted. |
 | `signalColors` | The signal colors the page starts with: `"auto"` (the default: rainbow on the satellite imagery, viridis on the street map), `"rainbow"` (red weak to green strong), `"viridis"` or `"magma"` (both readable with any color vision). The selector in the key changes them. |
 | `reverseSignalColors` | `true` draws red as the strongest signal and green as the weakest, the order cnHeat uses, in every palette and the coverage ramp. |
+| `apiKey` | For a service behind a gateway that asks for an access key, such as a hosted demo: sent as `Authorization: Bearer KEY` with every request. The page also takes a key from its own address (`?key=...`), keeps it for the browser tab only, and removes it from the address bar. Empty for a local service. |
+| `unreachableMessage` | What the page says when the service does not answer, instead of how to start a local one (for example "the demo is asleep"). |
+| `maxBuildings` | At most this many buildings in one Buildings run; `0` (the default) is no limit. |
+| `showDiagnostics` | `false` hides the Diagnostics report button, for a service whose gateway does not serve that route. |
+
+A hosted copy of the page sets `apiBase` to its gateway, `unreachableMessage`
+and `maxBuildings`, and `showDiagnostics: false`; the key arrives in the
+link (`?key=...`). The page sends only its origin as the referrer to other
+sites, so a key in its address never leaves it, while a Google Maps key
+restricted to the site still works. Needs rfreveald 0.18.0 or later behind
+the gateway.
 
 ### Building your own client
 

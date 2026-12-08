@@ -42,4 +42,20 @@ window.RFREVEAL_CONFIG = {
   // the building fill when colored by signal, the point lines and the
   // key, and the building coverage ramp, which flips with it.
   reverseSignalColors: false,
+  // For a service behind a gateway that asks for an access key (the hosted
+  // demo, docs in the README). The page sends the key as
+  // "Authorization: Bearer KEY". It also takes a key from its own address
+  // (?key=...), keeps it for the browser tab, and removes it from the
+  // address bar. Leave empty for a local service.
+  apiKey: "",
+  // Text shown when the service cannot be reached, instead of the
+  // instructions for a local service; a hosted demo says it is asleep and
+  // how to wake it. HTML is not interpreted.
+  unreachableMessage: "",
+  // At most this many buildings in one Buildings run (0: no limit). A
+  // hosted demo keeps runs short.
+  maxBuildings: 0,
+  // Show the Diagnostics report button (the service's diagnostics route).
+  // A hosted demo's gateway does not serve it.
+  showDiagnostics: true,
 };
