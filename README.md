@@ -187,7 +187,7 @@ version control: it holds your key.
 
 Two data credits must appear where the map is shown: the footprints
 (Microsoft, with names © OpenStreetMap contributors, both ODbL) and the
-elevation (USGS 3DEP lidar processed by Winwaed Software Technology LLC).
+elevation (USGS 3DEP LiDAR processed by Winwaed Software Technology LLC).
 A one-line credit sits at the foot of the key at the lower left (on a
 phone, under the tools), and its **About** link opens a dialog with the
 full credits and links, the demo's license, and the service's version
@@ -311,7 +311,7 @@ diffraction loss over the surface and the vegetation loss through
 canopy, and the raster's second band marks it: NLOS pixels are drawn
 with a diagonal hatch. *Vegetation growth* (default 0, up to 30 m either
 way) is added to the height of every vegetation cell, to show what the
-trees grown since the lidar survey (or, negative, cut back since) do to
+trees grown since the LiDAR survey (or, negative, cut back since) do to
 coverage; trees are never cut below the ground, the tower's own cell is
 left as surveyed, and growth can turn low vegetation into tree cells
 (`veg_growth`, rfreveald 0.17.0 or later; the field is sent only when it
