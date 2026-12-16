@@ -323,7 +323,9 @@ only when Low or High). Under **More settings**, *Receiver clearance* (1
 to 20 m, default 3) is how far around the receiver the surface is
 ignored, so a roof edge beside it does not block it; *Atmosphere* adds
 nothing (**None**), or the ITU gas and rain losses for the rain rate
-exceeded 95 % (**Dry**) or 5 % (**Wet**) of rainy time at each tower;
+exceeded 95 % (**Dry**) or 5 % (**Wet**) of rainy time at each tower,
+for radios at 26 GHz and above (rfreveald 0.19.0 or later; below that
+the losses are negligible and the service leaves them out);
 **Reset to defaults** puts every setting back. Radios above the
 service's 26 GHz NLOS ceiling (the 60 GHz sample pair) are evaluated
 line of sight only.

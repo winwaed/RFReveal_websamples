@@ -16,7 +16,7 @@ const require = createRequire(import.meta.url);
 // Under require() the UMD bundle exports instead of setting the global.
 globalThis.GeoTIFF = require("../vendor/geotiff-2.1.3.js");
 
-const { PALETTES, PATH_LOS, PATH_NLOS, buildRequest, decodeRaster, flagsValid, maskUnder, mercatorToLatLon, mergeStrongest, pathFlags, pixelIndex, rasterToRGBA, setSignalColorReversed, setSignalPalette, signalColor, signalColorReversed, signalPalette, strengthColor } =
+const { PALETTES, PATH_LOS, atmosphericLoss, PATH_NLOS, buildRequest, decodeRaster, flagsValid, maskUnder, mercatorToLatLon, mergeStrongest, pathFlags, pixelIndex, rasterToRGBA, setSignalColorReversed, setSignalPalette, signalColor, signalColorReversed, signalPalette, strengthColor } =
   await import("../patch.js");
 const { expandTowers } = await import("../towers.js");
 const TOWERS_DOC = JSON.parse(await readFile(new URL("../towers.json", import.meta.url), "utf8"));
@@ -320,9 +320,20 @@ test("a wet request carries losses in the live reply", async (t) => {
   assert.equal(reply.atmosphere.mode, "wet");
   assert.equal(reply.atmosphere.rain_percentile_pct, 5);
   const t60 = reply.towers.find((t) => t.id === "downtown-60");
-  const l = t60.radios[0].loss;
+  const l = atmosphericLoss(t60.radios[0]);
   assert.ok(l && l.gas_db_per_km > 10 && l.gas_db_per_km < 20, `60 GHz oxygen loss ${JSON.stringify(l)}`);
   assert.ok(l.rain_rate_mm_h > 5 && l.rain_rate_mm_h < 20, `wet rain rate ${l.rain_rate_mm_h}`);
+  // rfreveald 0.19.0 and later: radios below 26 GHz get no gas or rain loss
+  const low = reply.towers.filter((t) => t.id !== "downtown-60").flatMap((t) => t.radios);
+  if (t60.radios[0].atmospheric_loss !== undefined) assert.ok(low.every((r) => r.atmospheric_loss === null), "a 5.8 GHz radio has a loss");
+});
+
+test("atmosphericLoss reads the 0.19.0 name and the older one", () => {
+  const l = { gas_db_per_km: 1, rain_rate_mm_h: 2, rain_db_per_km: 3 };
+  assert.equal(atmosphericLoss({ atmospheric_loss: l }), l);
+  assert.equal(atmosphericLoss({ atmospheric_loss: null, loss: l }), null);
+  assert.equal(atmosphericLoss({ loss: l }), l);
+  assert.equal(atmosphericLoss({}), null);
 });
 
 test("palettes: viridis and magma, reversible, rainbow the default", () => {

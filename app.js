@@ -13,7 +13,7 @@
 // map's own style can hide shops and bus stops. The Debug button shows the
 // last request and reply (debug.js).
 
-import { PALETTES, strengthColor, buildRequest, decodeRaster, fetchJSON, fetchPatch, flagsValid, maskUnder, mergeStrongest, rasterToDataURL, setApiKey, setSignalColorReversed, setSignalPalette, signalColor, signalPalette } from "./patch.js";
+import { PALETTES, atmosphericLoss, strengthColor, buildRequest, decodeRaster, fetchJSON, fetchPatch, flagsValid, maskUnder, mergeStrongest, rasterToDataURL, setApiKey, setSignalColorReversed, setSignalPalette, signalColor, signalPalette } from "./patch.js";
 import { batches, bestRadiosPerTower, buildBuildingRequest, buildingColor, coverageColor, fetchBuildings, loadBuildings, normalizeWindow, selectInWindow, selectWithin, toFeature, windowSizeM } from "./building.js";
 import { loadTowers } from "./towers.js";
 import { FIELDS, convertTowers, distanceUnit, kmToDistance, lengthUnit, normalizeUnits, toMeters, unitsName } from "./units.js";
@@ -24,7 +24,7 @@ import { extentSummary, fetchExtent, maskPaths } from "./extent.js";
 
 const config = window.RFREVEAL_CONFIG || {};
 // SAMPLE_VERSION names this page in saved files; keep it with the footer and import map in index.html.
-const SAMPLE_VERSION = "rfreveal-map sample 0.9.3";
+const SAMPLE_VERSION = "rfreveal-map sample 0.9.4";
 const API_BASE = (config.apiBase || "http://localhost:8080").replace(/\/+$/, "");
 // The access key (hosted demo): from the page address (?key=...), which is
 // then removed from the address bar and kept for this browser tab only,
@@ -458,8 +458,8 @@ function setPalette(name, { auto = paletteAuto } = {}) {
 
 const ATM_NOTES = {
   none: "Free space: no gas or rain loss.",
-  dry: "Gases plus drizzle: the rain rate exceeded 95% of rainy time at each tower.",
-  wet: "Gases plus a heavy shower: the rain rate exceeded 5% of rainy time at each tower.",
+  dry: "Gases plus drizzle: the rain rate exceeded 95% of rainy time at each tower. Radios at 26 GHz and up only.",
+  wet: "Gases plus a heavy shower: the rain rate exceeded 5% of rainy time at each tower. Radios at 26 GHz and up only.",
 };
 
 // setAtmosphere picks the atmosphere the requests ask for.
@@ -1651,11 +1651,12 @@ function atmosphereText(reply) {
   const a = reply.atmosphere || { mode: "none" };
   if (a.mode === "none") return "Atmosphere: none (free-space loss only)";
   const rates = new Set();
-  for (const t of reply.towers) for (const r of t.radios) if (r.loss) rates.add(r.loss.rain_rate_mm_h.toFixed(2));
+  for (const t of reply.towers) for (const r of t.radios) { const l = atmosphericLoss(r); if (l) rates.add(l.rain_rate_mm_h.toFixed(2)); }
   const basis = a.rain_rate_mm_h != null ? "given" : `exceeded ${a.rain_percentile_pct}% of rainy time`;
   const rate = rates.size ? `${[...rates].join(" / ")} mm/h` : "n/a";
-  return `Atmosphere: ${a.mode}, rain ${rate} (${basis}), gas and rain loss included`;
+  return `Atmosphere: ${a.mode}, rain ${rate} (${basis}), gas and rain loss included for radios at 26 GHz and up`;
 }
+
 
 // figure is a radio's counted result: the nlos block (every counted
 // cell, LOS and NLOS) when the reply has one for the radio, else the los
@@ -1778,7 +1779,7 @@ function resultContent(reply, point, { bestOnly = false } = {}) {
     if (withNLOS) figureCells(tr, r.nlos, r.nlos_skipped === "above_nlos_frequency" ? "above the NLOS frequency ceiling: line of sight only" : "not counted");
     if (withLoss) {
       // Gas plus rain specific attenuation, before the P.530 distance factor.
-      const l = r.loss;
+      const l = atmosphericLoss(r);
       tr.append(el("td", { title: l ? `gas ${l.gas_db_per_km} + rain ${l.rain_db_per_km} dB/km at ${l.rain_rate_mm_h} mm/h` : "" }, l ? (l.gas_db_per_km + l.rain_db_per_km).toFixed(2) : "–"));
     }
     tbody.append(tr);

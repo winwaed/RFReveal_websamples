@@ -137,6 +137,13 @@ export function mercatorToLatLon(x, y) {
 // With NLOS on the file has a second band, the path type of each pixel
 // (1 line of sight, 2 non-line-of-sight, 255 nodata; docs/patch-api.md
 // 4.8), returned as `paths`; null for a one-band raster.
+// atmosphericLoss is a radio's gas and rain figures: atmospheric_loss
+// from rfreveald 0.19.0, loss before; null when none was applied (mode
+// none, or a radio below 26 GHz).
+export function atmosphericLoss(r) {
+  return r.atmospheric_loss !== undefined ? r.atmospheric_loss : (r.loss ?? null);
+}
+
 export async function decodeRaster(raster) {
   if (!raster || raster.format !== "geotiff" || raster.encoding !== "base64") {
     throw new Error("unexpected raster format");
