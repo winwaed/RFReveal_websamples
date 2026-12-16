@@ -285,7 +285,7 @@ export function maskUnder(d, newer) {
 // nine stops (the maps at 0, 1/8, ..., 1), which is within a few units
 // of the full tables. setSignalPalette picks one (the config's
 // signalColors, then the Colors selector); setSignalColorReversed flips
-// any of them (the config's reverseSignalColors, the order cnHeat uses).
+// any of them (the config's reverseSignalColors).
 const STOPS = {
   viridis: ["440154", "472d7b", "3b528b", "2c728e", "21918c", "28ae80", "5ec962", "addc30", "fde725"],
   magma: ["000004", "1c1044", "4f127b", "812581", "b5367a", "e55064", "fb8761", "fec287", "fcfdbf"],

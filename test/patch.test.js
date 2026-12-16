@@ -120,7 +120,7 @@ test("signalColor runs green to red", () => {
   assert.ok(r2 > g2, "weak is red");
 });
 
-test("signalColor reversed runs red to green (the cnHeat order)", () => {
+test("signalColor reversed runs red to green (the reversed order)", () => {
   const strong = signalColor(-45);
   const weak = signalColor(-100);
   const mid = signalColor(-72.5);

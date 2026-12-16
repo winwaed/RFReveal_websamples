@@ -37,8 +37,8 @@ window.RFREVEAL_CONFIG = {
   signalColors: "auto",
   // Reverse the signal (RSL) color scale. Off (false, the default): green
   // is the strongest signal and red the weakest, at the threshold. On
-  // (true): red is the strongest and green the weakest, the order cnHeat
-  // uses, so its maps and these read alike. Applies to the patch raster,
+  // (true): red is the strongest and green the weakest, for people used
+  // to tools that draw it that way. Applies to the patch raster,
   // the building fill when colored by signal, the point lines and the
   // key, and the building coverage ramp, which flips with it.
   reverseSignalColors: false,
